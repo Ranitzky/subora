@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
 
+import { ServiceNameField } from "@/components/service-name-field";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonStyles } from "@/components/ui/button";
 import { Panel } from "@/components/ui/card";
@@ -56,17 +57,7 @@ export function SubscriptionForm({
         <Panel className="space-y-6 p-6 md:p-8">
           <div className="space-y-2">
             <p className="section-label">Service</p>
-            <label className="block space-y-2">
-              <span className="text-sm font-medium text-on-surface">Service name</span>
-              <input
-                className="h-14 w-full rounded-2xl border-none bg-surface-container-lowest px-4 text-base text-on-surface focus:ring-2 focus:ring-primary/20"
-                defaultValue={values.serviceName}
-                name="serviceName"
-                placeholder="Netflix, Spotify, Adobe..."
-                required
-                type="text"
-              />
-            </label>
+            <ServiceNameField defaultValue={values.serviceName} />
             <div className="flex flex-wrap gap-2">
               {COMMON_SERVICE_SUGGESTIONS.map((service) => (
                 <span

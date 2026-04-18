@@ -14,6 +14,7 @@ import {
   Zap
 } from "lucide-react";
 
+import { getServiceIcon } from "@/lib/service-icons";
 import { cn } from "@/lib/utils";
 
 const iconMap: Record<string, LucideIcon> = {
@@ -34,13 +35,17 @@ const iconMap: Record<string, LucideIcon> = {
 export function IconToken({
   color,
   name,
+  serviceName,
   className
 }: {
   color?: string;
   name: string;
+  serviceName?: string | null;
   className?: string;
 }) {
+  const brandIcon = getServiceIcon(serviceName);
   const Component = iconMap[name] ?? Sparkles;
+  const iconColor = brandIcon?.hex ? `#${brandIcon.hex}` : color;
 
   return (
     <span
@@ -48,9 +53,15 @@ export function IconToken({
         "inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-container-low",
         className
       )}
-      style={color ? { color } : undefined}
+      style={iconColor ? { color: iconColor } : undefined}
     >
-      <Component className="h-5 w-5" strokeWidth={2.2} />
+      {brandIcon ? (
+        <svg aria-hidden="true" className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
+          <path d={brandIcon.path} />
+        </svg>
+      ) : (
+        <Component className="h-5 w-5" strokeWidth={2.2} />
+      )}
     </span>
   );
 }
