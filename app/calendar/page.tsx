@@ -138,7 +138,11 @@ export default async function CalendarPage({
                   key={`${entry.key}-${entry.subscription.id}`}
                 >
                   <div className="flex items-center gap-3">
-                    <IconToken color={entry.subscription.category.color} name={entry.subscription.category.icon} />
+                    <IconToken
+                      color={entry.subscription.category.color}
+                      name={entry.subscription.category.icon}
+                      serviceName={entry.subscription.serviceName}
+                    />
                     <div>
                       <p className="font-medium text-on-background">{entry.subscription.serviceName}</p>
                       <p className="text-sm text-on-surface-variant">

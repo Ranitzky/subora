@@ -116,6 +116,7 @@ export default async function DashboardPage({
                         className="bg-white/15 text-on-primary"
                         color={dashboard.upcomingDue.subscription.category.color}
                         name={dashboard.upcomingDue.subscription.category.icon}
+                        serviceName={dashboard.upcomingDue.subscription.serviceName}
                       />
                       <div>
                         <h3 className="text-2xl font-bold text-white">
@@ -195,7 +196,11 @@ export default async function DashboardPage({
                         className="h-14 w-1 rounded-full"
                         style={{ backgroundColor: item.subscription.category.color }}
                       />
-                      <IconToken color={item.subscription.category.color} name={item.subscription.category.icon} />
+                      <IconToken
+                        color={item.subscription.category.color}
+                        name={item.subscription.category.icon}
+                        serviceName={item.subscription.serviceName}
+                      />
                       <div>
                         <p className="font-semibold text-on-background">{item.subscription.serviceName}</p>
                         <p className="text-sm text-on-surface-variant">

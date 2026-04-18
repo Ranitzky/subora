@@ -115,7 +115,11 @@ export default async function SubscriptionsPage({
                   className="hidden h-16 w-1 rounded-full md:block"
                   style={{ backgroundColor: item.subscription.category.color }}
                 />
-                <IconToken color={item.subscription.category.color} name={item.subscription.category.icon} />
+                <IconToken
+                  color={item.subscription.category.color}
+                  name={item.subscription.category.icon}
+                  serviceName={item.subscription.serviceName}
+                />
                 <div className="space-y-1">
                   <p className="text-lg font-semibold text-on-background">{item.subscription.serviceName}</p>
                   <div className="flex flex-wrap gap-3 text-sm text-on-surface-variant">

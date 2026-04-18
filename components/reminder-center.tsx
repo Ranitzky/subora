@@ -39,6 +39,7 @@ export function ReminderCenter({
                 <IconToken
                   color={reminder.subscription?.category.color}
                   name={reminder.subscription?.category.icon ?? "BellRing"}
+                  serviceName={reminder.subscription?.serviceName}
                 />
                 <div className="space-y-1">
                   <p className="font-medium text-on-background">{reminder.subscription?.serviceName}</p>
