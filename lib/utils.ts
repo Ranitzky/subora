@@ -1,4 +1,15 @@
-import { differenceInCalendarDays, format, startOfMonth } from "date-fns";
+import { differenceInCalendarDays } from "date-fns";
+
+const DAY_PARAM_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MONTH_PARAM_PATTERN = /^(\d{4})-(\d{2})$/;
+
+function createUtcDate(year: number, month: number, day: number) {
+  return new Date(Date.UTC(year, month, day, 12, 0, 0));
+}
+
+function padDatePart(value: number) {
+  return value.toString().padStart(2, "0");
+}
 
 export function cn(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
@@ -20,7 +31,25 @@ export function toDateOnly(input: Date | string) {
   const raw =
     typeof input === "string" ? new Date(`${input}T12:00:00.000Z`) : new Date(input.getTime());
 
-  return new Date(Date.UTC(raw.getUTCFullYear(), raw.getUTCMonth(), raw.getUTCDate(), 12, 0, 0));
+  return createUtcDate(raw.getUTCFullYear(), raw.getUTCMonth(), raw.getUTCDate());
+}
+
+export function startOfUtcMonth(value: Date) {
+  const date = toDateOnly(value);
+
+  return createUtcDate(date.getUTCFullYear(), date.getUTCMonth(), 1);
+}
+
+export function endOfUtcMonth(value: Date) {
+  const date = toDateOnly(value);
+
+  return createUtcDate(date.getUTCFullYear(), date.getUTCMonth() + 1, 0);
+}
+
+export function addUtcMonths(value: Date, amount: number) {
+  const date = toDateOnly(value);
+
+  return createUtcDate(date.getUTCFullYear(), date.getUTCMonth() + amount, date.getUTCDate());
 }
 
 export function formatCurrency(value: number, currency: string, locale = "de-DE") {
@@ -54,25 +83,35 @@ export function formatLongDate(value: Date, locale = "de-DE") {
 }
 
 export function formatDayParam(value: Date) {
-  return format(toDateOnly(value), "yyyy-MM-dd");
+  const date = toDateOnly(value);
+
+  return `${date.getUTCFullYear()}-${padDatePart(date.getUTCMonth() + 1)}-${padDatePart(date.getUTCDate())}`;
 }
 
 export function formatMonthParam(value: Date) {
-  return format(startOfMonth(toDateOnly(value)), "yyyy-MM");
+  const date = startOfUtcMonth(value);
+
+  return `${date.getUTCFullYear()}-${padDatePart(date.getUTCMonth() + 1)}`;
 }
 
 export function parseMonthParam(value?: string | null) {
   if (!value) {
-    return startOfMonth(toDateOnly(new Date()));
+    return startOfUtcMonth(new Date());
   }
 
-  const parsed = new Date(`${value}-01T12:00:00.000Z`);
+  const match = MONTH_PARAM_PATTERN.exec(value);
 
-  if (Number.isNaN(parsed.getTime())) {
-    return startOfMonth(toDateOnly(new Date()));
+  if (!match) {
+    return startOfUtcMonth(new Date());
   }
 
-  return startOfMonth(toDateOnly(parsed));
+  const parsed = createUtcDate(Number(match[1]), Number(match[2]) - 1, 1);
+
+  if (Number.isNaN(parsed.getTime()) || formatMonthParam(parsed) !== value) {
+    return startOfUtcMonth(new Date());
+  }
+
+  return parsed;
 }
 
 export function parseDayParam(value?: string | null) {
@@ -80,9 +119,15 @@ export function parseDayParam(value?: string | null) {
     return null;
   }
 
-  const parsed = new Date(`${value}T12:00:00.000Z`);
+  const match = DAY_PARAM_PATTERN.exec(value);
 
-  return Number.isNaN(parsed.getTime()) ? null : toDateOnly(parsed);
+  if (!match) {
+    return null;
+  }
+
+  const parsed = createUtcDate(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+
+  return Number.isNaN(parsed.getTime()) || formatDayParam(parsed) !== value ? null : parsed;
 }
 
 export function formatDueDistance(value: Date, locale = "de-DE") {

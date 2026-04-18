@@ -1,8 +1,6 @@
 import {
   addDays,
   eachDayOfInterval,
-  endOfMonth,
-  startOfMonth,
   subDays
 } from "date-fns";
 
@@ -14,7 +12,7 @@ import type {
   ReportingPeriod,
   SubscriptionRecord
 } from "./types";
-import { formatDayParam, toDateOnly } from "./utils";
+import { endOfUtcMonth, formatDayParam, startOfUtcMonth, toDateOnly } from "./utils";
 
 export interface SubscriptionViewModel {
   subscription: SubscriptionRecord;
@@ -149,8 +147,8 @@ export function buildCalendarModel(
   selectedDay?: Date | null,
   referenceDate = new Date()
 ) {
-  const monthStart = startOfMonth(toDateOnly(month));
-  const monthEnd = endOfMonth(monthStart);
+  const monthStart = startOfUtcMonth(month);
+  const monthEnd = endOfUtcMonth(monthStart);
   const selected = selectedDay ? toDateOnly(selectedDay) : toDateOnly(referenceDate);
   const entries: CalendarEntry[] = subscriptions.flatMap((subscription) =>
     getOccurrencesWithinRange(
@@ -193,7 +191,9 @@ export function buildCalendarModel(
     return {
       date: day,
       key,
-      isCurrentMonth: day.getUTCMonth() === monthStart.getUTCMonth(),
+      isCurrentMonth:
+        day.getUTCMonth() === monthStart.getUTCMonth() &&
+        day.getUTCFullYear() === monthStart.getUTCFullYear(),
       isToday: key === todayKey,
       isSelected: key === selectedKey,
       entries: (groupedEntries.get(key) ?? []).sort(

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, CircleDot } from "lucide-react";
-import { addMonths, subMonths } from "date-fns";
 
 import { AppShell } from "@/components/app-shell";
 import { IconToken } from "@/components/icon-token";
@@ -8,7 +7,15 @@ import { SetupBanner } from "@/components/setup-banner";
 import { Card, Panel } from "@/components/ui/card";
 import { getAppContext } from "@/lib/repository";
 import { buildCalendarModel } from "@/lib/view-models";
-import { formatCurrency, formatLongDate, formatMonthLabel, formatMonthParam, parseDayParam, parseMonthParam } from "@/lib/utils";
+import {
+  addUtcMonths,
+  formatCurrency,
+  formatLongDate,
+  formatMonthLabel,
+  formatMonthParam,
+  parseDayParam,
+  parseMonthParam
+} from "@/lib/utils";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -35,8 +42,8 @@ export default async function CalendarPage({
     selectedDay
   );
 
-  const previousMonth = formatMonthParam(subMonths(calendar.monthStart, 1));
-  const nextMonth = formatMonthParam(addMonths(calendar.monthStart, 1));
+  const previousMonth = formatMonthParam(addUtcMonths(calendar.monthStart, -1));
+  const nextMonth = formatMonthParam(addUtcMonths(calendar.monthStart, 1));
 
   return (
     <AppShell activePath="/calendar">
@@ -53,12 +60,14 @@ export default async function CalendarPage({
 
         <div className="flex items-center gap-2">
           <Link
+            aria-label="Previous month"
             className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-surface-container-low text-on-background transition hover:bg-surface-container-high"
             href={`/calendar?month=${previousMonth}`}
           >
             <ChevronLeft className="h-5 w-5" />
           </Link>
           <Link
+            aria-label="Next month"
             className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-surface-container-low text-on-background transition hover:bg-surface-container-high"
             href={`/calendar?month=${nextMonth}`}
           >
