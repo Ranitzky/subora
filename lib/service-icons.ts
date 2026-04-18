@@ -16,7 +16,17 @@ import {
 } from "simple-icons";
 
 function normalizeServiceName(serviceName: string) {
-  return serviceName.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ");
+  return serviceName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function matchesKeyword(serviceName: string, keyword: string) {
+  const normalizedKeyword = normalizeServiceName(keyword);
+
+  if (!normalizedKeyword) {
+    return false;
+  }
+
+  return ` ${serviceName} `.includes(` ${normalizedKeyword} `);
 }
 
 const SERVICE_ICON_RULES: Array<{
@@ -47,7 +57,7 @@ export function getServiceIcon(serviceName?: string | null) {
 
   return (
     SERVICE_ICON_RULES.find((rule) =>
-      rule.keywords.some((keyword) => normalizedServiceName.includes(keyword))
+      rule.keywords.some((keyword) => matchesKeyword(normalizedServiceName, keyword))
     )?.icon ?? null
   );
 }

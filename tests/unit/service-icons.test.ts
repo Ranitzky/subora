@@ -11,6 +11,7 @@ describe("getServiceIcon", () => {
 
   it("returns null for services without a mapping", () => {
     expect(getServiceIcon("Adobe CC")).toBeNull();
+    expect(getServiceIcon("Televisa")).toBeNull();
     expect(getServiceIcon("")).toBeNull();
     expect(getServiceIcon(undefined)).toBeNull();
   });

@@ -26,12 +26,12 @@ export function ServiceNameField({
         <span className="text-sm font-medium text-on-surface">Service name</span>
         <input
           className="h-14 w-full rounded-2xl border-none bg-surface-container-lowest px-4 text-base text-on-surface focus:ring-2 focus:ring-primary/20"
+          defaultValue={defaultValue}
           name="serviceName"
           onChange={(event) => setServiceName(event.target.value)}
           placeholder="Netflix, Spotify, Adobe..."
           required
           type="text"
-          value={serviceName}
         />
       </label>
     </div>
