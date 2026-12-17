@@ -1,0 +1,239 @@
+{{define "logo"}}<span class="logo {{.Logo}}">{{if .Icon}}<img src="/icons/{{.Icon}}" alt="">{{else if .Logo}}<img src="/static/icons/{{.Logo}}.svg" alt="">{{else}}{{.Initial}}{{end}}</span>{{end}}
+
+{{define "row"}}{{template "logo" .}}<span class="grow"><b>{{.Name}}</b><small>{{if .Plan}}{{.Plan}} · {{end}}{{interval .Subscription}}</small>
+</span>
+{{if ne .Status "active"}}<span class="badge">{{t .Status}}</span>{{end}}
+<span class="right"><b>{{money .Due .Currency}}</b><small>{{short .Next}}</small>
+</span>{{end}}
+
+{{define "empty"}}
+<section class="box empty">
+  <svg viewBox="0 0 196 118" width="184" aria-hidden="true">
+    <g fill="currentColor">
+      <circle cx="97" cy="58" r="55" opacity=".05"/>
+      <circle cx="20" cy="53" r="3" opacity=".5"/>
+      <path d="M164 14v16m-8-8h16M35 86v12m-6-6h12" stroke="currentColor" stroke-width="2"/>
+    </g>
+    <g transform="rotate(-11 96 62)">
+      <rect x="43" y="24" width="103" height="66" rx="11" fill="currentColor" opacity=".3"/>
+    </g>
+    <rect x="61" y="38" width="102" height="65" rx="11" fill="currentColor"/>
+    <path d="M75 85h38m20 0h15M76 59h14" stroke="var(--ink)" stroke-width="6" stroke-linecap="round"/>
+  </svg>
+  <h2>{{t "Your first subscription"}}</h2>
+  <p>{{t "Add a service to see costs and upcoming payments."}}</p>
+  <a class="primary" href="{{.URL "edit" "new"}}">{{template "icon" "plus"}}{{t "Add subscription"}}</a>
+</section>
+{{end}}
+
+{{define "legend"}}
+<div class="legend">
+  {{range .Categories}}
+  <div>
+    <i></i><span class="grow">{{t .Name}}</span><b>{{money .Sum $.Currency}}</b>
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{define "dashboard"}}
+<div class="summary">
+  <section class="box hero">
+    <div class="bar">
+      <span class="overline">{{t "Average costs"}}</span>
+      <div class="seg">
+        <a {{if not .Year}}aria-current="true"{{end}} href="/">{{t "Month"}}</a>
+        <a {{if .Year}}aria-current="true"{{end}} href="/?period=year">{{t "Year"}}</a>
+      </div>
+    </div>
+    <strong class="total">{{money .Total .Currency}}</strong>
+    <a class="subtle" href="/subscriptions?status=active">{{template "icon" "layers"}}{{.Active}} {{if eq .Active 1}}{{t "active subscription"}}{{else}}{{t "active subscriptions"}}{{end}} {{template "icon" "chevron-right"}}</a>
+  </section>
+  <section class="box">
+    <div class="bar">
+      <span class="overline">{{t "Remaining this month"}}</span>{{template "icon" "calendar-clock"}}
+    </div>
+    <strong class="total">{{money .Remaining .Currency}}</strong>
+    <div class="bar">
+      <small>{{t "Due this month"}}{{if .Estimated}}*{{end}}</small>
+      <b>{{money .Expected .Currency}}</b>
+    </div>
+  </section>
+</div>
+{{if .Estimated}}<small>* {{t "Includes estimated past payments"}}</small>
+{{end}}
+{{range .Alerts}}
+<form class="notice" action="/dismiss" method="post">
+  {{template "csrf" $}} {{template "icon" "bell"}}
+  <a class="grow" href="{{$.URL "edit" .ID}}">{{.Text}}</a>
+  <input type="hidden" name="event" value="{{.Key}}">
+  <button class="plain" aria-label="{{t "Dismiss"}}">{{template "icon" "x"}}</button>
+</form>
+{{end}}
+{{if not .Count}}{{template "empty" .}}{{else}}
+<div class="columns">
+  <section class="box">
+    <div class="bar">
+      <h2>{{t "Next payments"}}</h2>
+      <a href="/calendar" class="link">{{t "Calendar"}}{{template "icon" "arrow-right"}}</a>
+    </div>
+    {{range .Upcoming}}
+    <a class="row" href="{{$.URL "edit" .ID}}">{{template "row" .}}</a>
+    {{else}}
+    <p>{{t "No upcoming payments"}}</p>
+    {{end}}
+  </section>
+  <section class="box">
+    <div class="bar">
+      <h2>{{t "By category"}}</h2>
+      <a class="link" href="/stats" aria-label="{{t "Statistics"}}">{{template "icon" "arrow-up-right"}}</a>
+    </div>
+    {{if .Total}}
+    <div class="donut">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        {{range .Categories}}<circle cx="60" cy="60" r="51" fill="none" stroke-width="11" pathLength="100" stroke-dasharray="{{.Share}} 100" stroke-dashoffset="{{neg .Start}}"/>
+        {{end}}
+      </svg>
+      <div>
+        <b>{{.Active}}</b><small>{{if eq .Active 1}}{{t "Subscription"}}{{else}}{{t "Subscriptions"}}{{end}}</small>
+      </div>
+    </div>
+    {{template "legend" .}}{{else}}
+    <p>{{t "No active subscriptions"}}</p>
+    {{end}}
+  </section>
+</div>
+{{end}}{{end}}
+
+{{define "subscriptions"}}
+<form class="filters" action="/subscriptions" id="filter">
+  <label class="search">{{template "icon" "search"}}<input type="search" name="q" placeholder="{{t "Search subscriptions"}}" aria-label="{{t "Search subscriptions"}}" value="{{.Query.Get "q"}}">
+  </label>
+  <button id="filters" aria-expanded="false" class="square" type="button" aria-label="{{t "Filters"}}">{{template "icon" "list-filter"}}</button>
+  <div id="selectors">
+    <select name="status" aria-label="{{t "Status"}}">
+      <option value="">{{t "Current"}}</option>
+      <option value="all" {{if eq (.Query.Get "status") "all"}}selected{{end}}>{{t "All"}}</option>
+      {{range .Statuses}}<option value="{{.}}" {{if eq ($.Query.Get "status") .}}selected{{end}}>{{t .}}</option>
+      {{end}}
+    </select>
+    <select name="category" aria-label="{{t "Category"}}">
+      <option value="">{{t "All categories"}}</option>
+      {{range .Config.Categories}}<option {{if eq ($.Query.Get "category") .}}selected{{end}}>{{.}}</option>
+      {{end}}
+    </select>
+    <select name="method" aria-label="{{t "Payment method"}}">
+      <option value="">{{t "All methods"}}</option>
+      {{range .Methods}}<option {{if eq ($.Query.Get "method") .}}selected{{end}}>{{.}}</option>
+      {{end}}
+    </select>
+    <select name="sort" aria-label="{{t "Sort"}}">
+      {{range list "next" "name" "price"}}<option value="{{.}}" {{if eq ($.Query.Get "sort") .}}selected{{end}}>{{t .}}</option>
+      {{end}}
+    </select>
+  </div>
+</form>
+<div id="results" aria-live="polite">
+  {{if not .Count}}{{template "empty" .}}{{else}}
+  <section class="box">
+    <div class="bar">
+      <h2>{{t "Subscriptions"}} <span class="muted">{{.Matches}}</span></h2>
+      <a href="/subscriptions" class="link">{{t "Reset filters"}}</a>
+    </div>
+    {{range .Rows}}
+    <a class="row" href="{{$.URL "edit" .ID}}">{{template "row" .}}{{template "icon" "chevron-right"}}</a>
+    {{else}}
+    <p>{{t "No matches"}}</p>
+    {{end}}
+    <div class="bar">
+      {{if .PrevPage}}
+      <a class="link" href="{{.PrevPage}}">{{t "Previous"}}</a>
+      {{end}}{{if .NextPage}}
+      <a class="link" href="{{.NextPage}}">{{t "Next"}}</a>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+</div>
+{{end}}
+
+{{define "calendar"}}
+<section class="box calendar" data-view="{{.Query.Get "view"}}">
+  <div class="bar">
+    <div class="actions">
+      <a href="{{.URL "month" .Prev}}" class="square" aria-label="{{t "Previous month"}}">{{template "icon" "chevron-left"}}</a>
+      <h2>{{.MonthTitle}}</h2>
+      <a href="{{.URL "month" .Next}}" class="square" aria-label="{{t "Next month"}}">{{template "icon" "chevron-right"}}</a>
+    </div>
+    <div class="actions">
+      <a class="link" href="{{.URL "month" ""}}">{{t "Today"}}</a>
+      <div class="seg">
+        <a href="{{.URL "view" "list"}}" aria-label="{{t "List"}}">{{template "icon" "list"}}</a>
+        <a href="{{.URL "view" "grid"}}" aria-label="{{t "Month"}}">{{template "icon" "grid-3x3"}}</a>
+      </div>
+    </div>
+  </div>
+  <div class="calendar-grid">
+    {{range .Week}}<small>{{.}}</small>
+    {{end}}
+    {{range .Days}}
+    <div class="day {{if not .Current}}other{{end}} {{if eq .Day $.Today}}today{{end}} {{if not .Events}}vacant{{end}}">
+      <b>{{day .Day}}</b><strong>{{short .Day}}</strong>
+      {{range .Events}}
+      <a href="{{$.URL "edit" .ID}}" title="{{.Name}} · {{money .Due .Currency}}">{{template "logo" .}}<span>{{.Name}}</span><small>{{money .Due .Currency}}</small>
+      </a>
+      {{end}}
+    </div>
+    {{end}}
+  </div>
+  <p class="no-events">{{t "No payments this month"}}</p>
+</section>
+{{end}}
+
+{{define "stats"}}
+{{if not .Count}}{{template "empty" .}}{{else}}
+<section class="box">
+  <div class="bar">
+    <h2>{{t "Last 12 months"}}</h2>
+    <small>{{.Currency}}</small>
+  </div>
+  <div class="trend">
+    {{range .Trend}}
+    <div title="{{.Name}} · {{money .Sum $.Currency}}">
+      <small>{{money .Sum $.Currency}}</small>
+      <progress max="{{$.Maximum}}" value="{{.Sum}}"></progress><span>{{.Name}}</span>
+    </div>
+    {{end}}
+  </div>
+  {{if .Estimated}}<small>{{t "Includes estimated past payments"}}</small>
+  {{end}}
+</section>
+<div class="summary">
+  <section class="box">
+    <h2>{{t "By category"}} · {{t "Monthly"}}</h2>
+    {{template "legend" .}}
+  </section>
+  <section class="box">
+    <h2>{{t "Payment methods"}} · {{t "Monthly"}}</h2>
+    <div class="legend">
+      {{range .Payments}}
+      <div>
+        <i></i><span class="grow">{{t .Name}}</span><b>{{money .Sum $.Currency}}</b>
+      </div>
+      {{end}}
+    </div>
+  </section>
+  <section class="box">
+    <h2>{{t "Most expensive"}} · {{t "Monthly"}}</h2>
+    {{range .Top}}
+    <a class="row" href="{{$.URL "edit" .ID}}">{{template "logo" .}}<b class="grow">{{.Name}}</b>{{money .Average $.Currency}}</a>
+    {{end}}
+  </section>
+  <section class="box">
+    <h2>{{t "Next payments"}}</h2>
+    {{range .Upcoming}}
+    <a class="row" href="{{$.URL "edit" .ID}}">{{template "row" .}}</a>
+    {{end}}
+  </section>
+</div>
+{{end}}{{end}}

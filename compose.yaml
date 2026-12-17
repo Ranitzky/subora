@@ -1,0 +1,15 @@
+services:
+  subora:
+    image: ghcr.io/ranitzky/subora:latest
+    container_name: subora
+    restart: unless-stopped
+    ports:
+      - "7676:7676"
+    volumes:
+      - ./data:/data
+    environment:
+      PUID: "${PUID:-99}"
+      PGID: "${PGID:-100}"
+      TZ: "${TZ:-Europe/Berlin}"
+    security_opt:
+      - no-new-privileges:true

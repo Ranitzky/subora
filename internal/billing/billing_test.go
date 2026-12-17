@@ -1,0 +1,128 @@
+package billing
+
+import (
+	"slices"
+	"testing"
+)
+
+func sample() Subscription {
+	return Subscription{Name: "Stream", Since: "2023-01-01", Created: "2023-01-01", Anchor: "2024-01-31", Every: 1, Unit: "month", Currency: "EUR", Prices: []Price{{"2023-01-01", 1000}}}
+}
+
+func TestCalendar(t *testing.T) {
+	s := sample()
+	for _, tc := range []struct {
+		unit       string
+		n          int
+		from, want Day
+	}{{"month", 1, "2023-02-01", "2023-02-28"}, {"month", 1, "2024-02-01", "2024-02-29"}, {"month", 1, "2024-03-01", "2024-03-31"}, {"month", 3, "2024-02-01", "2024-04-30"}, {"month", 6, "2024-02-01", "2024-07-31"}, {"year", 2, "2024-02-01", "2026-01-31"}, {"week", 4, "2024-02-01", "2024-02-28"}, {"day", 3, "2024-02-01", "2024-02-03"}} {
+		s.Unit = tc.unit
+		s.Every = tc.n
+		if got := s.Next(tc.from); got != tc.want {
+			t.Errorf("%+v => %s", tc, got)
+		}
+	}
+}
+
+func TestHistory(t *testing.T) {
+	s := sample()
+	s.Price(Price{"2024-03-01", 1300})
+	s.Price(Price{"2024-02-01", 1100})
+	s.Price(Price{"2024-02-01", 1200})
+	s.Stop("2024-03-25", "2024-04-01")
+	if !s.Valid() || s.Next("2024-03-01") != "" || s.Status("2024-03-28") != "cancelled" || s.Status("2024-04-02") != "ended" {
+		t.Fatal(s)
+	}
+	s.Resume("2024-04-10")
+	var got []int64
+	s.Occurrences("2024-01-01", "2024-05-01", func(_ Day, n int64) bool { got = append(got, n); return true })
+	if !slices.Equal(got, []int64{1000, 1200, 1300}) {
+		t.Fatal(got)
+	}
+	s.Trial = s.Anchor
+	if s.Next("2023-01-01") != s.Anchor || s.Status("2023-12-31") != "trial" || s.Status(s.Anchor) != "active" {
+		t.Fatal(s)
+	}
+}
+
+func TestMoney(t *testing.T) {
+	s := sample()
+	s.Unit = "year"
+	if s.Average(12000, false) != 1000 || s.Average(12000, true) != 12000 {
+		t.Fatal("annual")
+	}
+	if n, e := Money("12,09"); e != nil || n != 1209 {
+		t.Fatal(n, e)
+	}
+	if _, e := Money("12.099"); e == nil {
+		t.Fatal("rounding")
+	}
+	rates := Rates{"EUR": 100000000, "USD": 125000000}
+	if n, ok := rates.Convert(1250, "USD", "EUR"); !ok || n != 1000 {
+		t.Fatal(n)
+	}
+	if _, ok := rates.Convert(1250, "CAD", "EUR"); ok {
+		t.Fatal("mixed currencies")
+	}
+}
+
+func TestReschedulingDoesNotRewriteHistory(t *testing.T) {
+	s := sample()
+	s.SetSchedule("2024-02-01", "2024-02-29", "month", 1)
+	if s.Next("2024-03-01") != "2024-03-31" {
+		t.Fatal("lost original anchor")
+	}
+	s.SetSchedule("2024-03-01", "2024-06-05", "month", 1)
+	if s.Next("2024-03-01") != "2024-06-05" {
+		t.Fatal("earlier phantom payments")
+	}
+	s.SetSchedule("2024-06-06", "2025-02-01", "year", 1)
+	var days []Day
+	s.Occurrences("2024-01-01", "2025-03-01", func(day Day, _ int64) bool { days = append(days, day); return true })
+	if !slices.Equal(days, []Day{"2024-01-31", "2024-02-29", "2024-06-05", "2025-02-01"}) {
+		t.Fatal(days)
+	}
+}
+
+func TestBackdatedCancellation(t *testing.T) {
+	s := sample()
+	s.Stop("2024-07-20", "2024-02-29")
+	if next := s.Next("2024-03-01"); next != "" {
+		t.Fatalf("charge after end: %s", next)
+	}
+	if next := s.Next("2024-02-01"); next != "2024-02-29" {
+		t.Fatal(next)
+	}
+	s.Resume("2024-08-03")
+	if next := s.Next("2024-03-01"); next != "2024-08-31" {
+		t.Fatal(next)
+	}
+}
+
+func TestEditAfterTrial(t *testing.T) {
+	s := sample()
+	s.Trial = s.Anchor
+	s.SetSchedule("2024-03-01", "2024-04-04", "year", 1)
+	if !s.Valid() || s.Next("2024-03-01") != "2024-04-04" {
+		t.Fatal(s)
+	}
+	if s.Next("2023-01-01") != s.Trial {
+		t.Fatal("lost trial history")
+	}
+}
+
+func TestCorrectPriceSchedule(t *testing.T) {
+	s := sample()
+	original := s.Prices[0].From
+	if s.RemovePrice(original) {
+		t.Fatal("removed initial price")
+	}
+	s.Price(Price{"2027-01-01", 1800})
+	s.Price(Price{"2027-03-01", 1000})
+	if s.PriceAt("2027-02-01") != 1800 || s.PriceAt("2027-03-01") != 1000 {
+		t.Fatal(s.Prices)
+	}
+	if !s.RemovePrice("2027-03-01") || s.PriceAt("2027-03-01") != 1800 || s.RemovePrice("2027-03-01") {
+		t.Fatal(s.Prices)
+	}
+}

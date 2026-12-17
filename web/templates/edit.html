@@ -1,0 +1,135 @@
+{{define "edit"}}
+{{with .Focus}}
+<form action="/subscription" id="edit" method="post" enctype="multipart/form-data" class="stack" data-watch>
+  {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
+  <input type="hidden" name="action" value="save">
+  <label>{{t "Service"}}<input name="name" list="services" required value="{{.Name}}" maxlength="100" placeholder="Netflix, Spotify, …" autocomplete="off" autofocus>
+  </label>
+  <datalist id="services">
+    {{range list "Netflix" "Spotify" "Apple Music" "Apple TV+" "YouTube Premium" "Google One" "GitHub" "Discord Nitro" "Dropbox" "Figma" "Notion" "iCloud+" "Patreon" "Twitch" "Amazon Prime" "Disney+"}}<option value="{{.}}"></option>
+    {{end}}
+  </datalist>
+  <div class="pair">
+    <label>{{t "Price"}}<input name="amount" required inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}" value="{{if .ID}}{{decimal .Current}}{{end}}">
+    </label>
+    <label>{{t "Currency"}}{{if .ID}}<input name="currency" readonly value="{{.Currency}}">
+    {{else}}{{template "currency" .Currency}}{{end}}</label>
+  </div>
+  {{if .ID}}
+  <label>{{t "New price from"}}<input type="date" name="effective" min="{{.Since}}">
+    <small>{{t "Leave blank for today."}}</small>
+  </label>
+  {{end}}
+  <div class="pair">
+    <label>{{t "Interval"}}
+    <select name="cycle">
+      {{range $.Cycles}}<option value="{{.}}" {{if eq (cycle $.Focus.Subscription) .}}selected{{end}}>{{t .}}</option>
+      {{end}}
+    </select>
+    </label>
+    <label><span id="due-label">{{t "Next payment"}}</span><span id="trial-label" hidden>{{t "First paid day"}}</span><input type="date" required name="anchor" value="{{if .Next}}{{.Next}}{{else}}{{.Anchor}}{{end}}">
+    </label>
+  </div>
+  <div class="pair" id="custom">
+    <label>{{t "Every"}}<input name="every" type="number" min="1" max="365" value="{{.Every}}">
+    </label>
+    <label>{{t "Unit"}}
+    <select name="unit">
+      {{range $.Units}}<option value="{{.}}" {{if eq $.Focus.Unit .}}selected{{end}}>{{t (printf "%ss" .)}}</option>
+      {{end}}
+    </select>
+    </label>
+  </div>
+  {{if or (not .ID) (gt .Trial $.Today)}}
+  <label class="choice"><input name="trial" type="checkbox" value="1" {{if gt .Trial $.Today}}checked{{end}}>
+  {{t "Free trial"}}</label>
+  {{end}}
+  <label>{{t "Category"}}
+  <select name="category">
+    <option value="">{{t "Unassigned"}}</option>
+    {{range $.Config.Categories}}<option {{if eq $.Focus.Category .}}selected{{end}}>{{.}}</option>
+    {{end}}
+  </select>
+  </label>
+  <details>
+    <summary>{{t "More details"}}</summary>
+    <div class="stack">
+      <label>{{t "Plan"}}<input name="plan" value="{{.Plan}}">
+      </label>
+      <label>{{t "Payment method"}}
+      <select name="method">
+        <option value="">{{t "Unassigned"}}</option>
+        {{range $.Methods}}<option {{if eq $.Focus.Method .}}selected{{end}}>{{.}}</option>
+        {{end}}
+      </select>
+      </label>
+      <label>{{t "Start date"}}<input type="date" name="since" value="{{.Since}}">
+      <small>{{t "Earlier costs are estimates."}}</small>
+      </label>
+      <label>{{t "Reminders"}}<input name="reminder" value="{{.Reminder}}" placeholder="{{t "Use default"}}">
+      <small>{{t "Days before, e.g. 7,3,1 or off"}}</small>
+      </label>
+      <label>{{t "Management URL"}}<input type="url" name="link" value="{{.Link}}" placeholder="https://">
+      </label>
+      <label>{{t "Notes"}}<textarea name="notes" rows="3">{{.Notes}}</textarea></label>
+      <label>{{t "Custom icon"}}<input type="file" name="icon" accept="image/png,image/jpeg">
+      <small>PNG / JPEG · 1 MB · 1024 × 1024 px</small>
+      </label>
+      {{if .Icon}}
+      <label class="choice"><input type="checkbox" name="removeIcon" value="1">
+      {{t "Remove icon"}}</label>
+      {{end}}
+    </div>
+  </details>
+  {{template "save"}}
+</form>
+{{if .ID}}
+<details id="price-history">
+  <summary>{{t "Price history"}}</summary>
+  {{range $index, $price := .Prices}}
+  <div class="bar">
+    <span class="grow">{{date .From}}</span><b>{{money .Cents $.Focus.Currency}}</b>
+    {{if $index}}
+    <form action="/subscription" method="post">
+      {{template "csrf" $}}
+      <input type="hidden" name="id" value="{{$.Focus.ID}}">
+      <input type="hidden" name="from" value="{{.From}}">
+      <button class="square danger" name="action" value="remove-price" data-confirm="{{t "Remove this price change?"}}" aria-label="{{t "Remove price change"}} · {{date .From}}">{{template "icon" "trash-2"}}</button>
+    </form>
+    {{end}}
+  </div>
+  {{end}}
+</details>
+<div class="stack section">
+  <div class="bar">
+    <h3>{{t .Status}}{{if .End}} · {{date .End}}{{end}}</h3>
+    {{if .Manage}}
+    <a class="link" href="{{.Manage}}" target="_blank" rel="noopener noreferrer">{{t "Manage service"}}{{template "icon" "external-link"}}</a>
+    {{end}}
+  </div>
+  <form class="actions" action="/subscription" method="post">
+    {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
+    {{if or (eq .Status "active") (eq .Status "trial")}}
+    <button name="action" value="pause">{{template "icon" "pause"}}{{t "Pause"}}</button>
+    {{else}}
+    <button name="action" value="resume">{{template "icon" "circle-play"}}{{t "Reactivate"}}</button>
+    {{end}}
+    {{if ne .Status "ended"}}
+    <button name="action" value="archive">{{t "Archive"}}</button>
+    {{end}}
+    <button class="danger" name="action" value="delete" data-confirm="{{t "Delete permanently?"}}">{{template "icon" "trash-2"}}{{t "Delete"}}</button>
+  </form>
+  {{if ne .Status "ended"}}
+  <details>
+    <summary>{{t "Mark as cancelled"}}</summary>
+    <form method="post" action="/subscription" class="stack">
+      {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
+      <p>{{t "Cancel with the provider first. Subora only records the end date."}}</p>
+      <label>{{t "Last day of access"}}<input type="date" name="end" required value="{{.End}}">
+      </label>
+      <button name="action" value="cancel">{{t "Confirm cancellation"}}</button>
+    </form>
+  </details>
+  {{end}}
+</div>
+{{end}}{{end}}{{end}}
