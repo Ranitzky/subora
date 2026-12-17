@@ -1,0 +1,559 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ranitzky/subora/internal/billing"
+	"github.com/ranitzky/subora/web"
+)
+
+func testApp(t testing.TB, init bool) *App {
+	t.Helper()
+	a, err := Open(t.TempDir(), "", "127.0.0.1/32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { a.Close() })
+	a.now = func() time.Time { return time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC) }
+	if init {
+		raw, _ := json.Marshal(defaults("de"))
+		if _, err = a.db.Exec("INSERT INTO settings (id,body) VALUES(1,?)", string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return a
+}
+
+func fixture(i int) billing.Subscription {
+	return billing.Subscription{ID: token(), Name: fmt.Sprintf("Service %d", i), Currency: "EUR", Category: "Streaming", Anchor: billing.Day(fmt.Sprintf("2026-01-%02d", i%28+1)), Since: "2025-01-01", Created: "2025-01-01", Unit: "month", Every: 1, Prices: []billing.Price{{From: "2025-01-01", Cents: 1299}}}
+}
+
+func requestForm(h http.Handler, method, path string, params url.Values, cookies []*http.Cookie) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(params.Encode()))
+	for _, c := range cookies {
+		r.AddCookie(c)
+	}
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestSetupRaceAndAccess(t *testing.T) {
+	a := testApp(t, false)
+	h := a.Handler()
+	w := requestForm(h, "GET", "/", nil, nil)
+	csrf := regexp.MustCompile(`name="csrf" value="([a-f0-9]+)"`).FindStringSubmatch(w.Body.String())[1]
+	cookies := w.Result().Cookies()
+	form := url.Values{"mode": {"password"}, "language": {"en"}, "zone": {"UTC"}, "currency": {"USD"}, "password": {"example password"}}
+	if requestForm(h, "POST", "/setup", form, cookies).Code != 403 {
+		t.Fatal("missing CSRF")
+	}
+	form.Set("csrf", csrf)
+	var wg sync.WaitGroup
+	codes := make([]int, 2)
+	for i := range 2 {
+		wg.Add(1)
+		go func() { defer wg.Done(); codes[i] = requestForm(h, "POST", "/setup", form, cookies).Code }()
+	}
+	wg.Wait()
+	slices.Sort(codes)
+	if codes[0] != 303 || codes[1] < 400 {
+		t.Fatal(codes)
+	}
+	if requestForm(h, "GET", "/export.csv", nil, nil).Code != 401 || requestForm(h, "POST", "/subscription", form, cookies).Code != 401 {
+		t.Fatal("unprotected data")
+	}
+	form.Set("password", "wrong")
+	for i := range 7 {
+		code := requestForm(h, "POST", "/login", form, cookies).Code
+		if i < 6 && code != 401 || i == 6 && code != 429 {
+			t.Fatal(i, code)
+		}
+	}
+	if err := a.Reset("new reset password"); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := a.db.QueryRow("SELECT COUNT(*) FROM sessions").Scan(&count); err != nil || count != 0 {
+		t.Fatal(err, count)
+	}
+}
+
+func TestBackupAndRollback(t *testing.T) {
+	a := testApp(t, true)
+	c, _, _ := settings(a.db)
+	c.Feed = token()
+	c.PushUser = "private"
+	c.Webhook = "https://example.org/hook/secret"
+	if err := saveConfig(a.db, c); err != nil {
+		t.Fatal(err)
+	}
+	s := fixture(1)
+	s.Icon = token()
+	icon, _ := web.Files.ReadFile("static/icon-192.png")
+	if e := os.WriteFile(a.iconPath(s.Icon), icon, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e := saveSub(a.db, s); e != nil {
+		t.Fatal(e)
+	}
+	clear, err := a.archive("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := unpack(clear, "")
+	if err != nil || data.Settings.Feed+data.Settings.PushUser+data.Settings.Webhook != "" {
+		t.Fatal(err)
+	}
+	pass := "test backup password"
+	raw, err := a.archive(pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte("private")) {
+		t.Fatal("leaked credential")
+	}
+	a.db.Exec("DELETE FROM subscriptions; INSERT INTO sessions VALUES('hash','test',1)")
+	if err = a.restore(raw, "bad password!"); err == nil {
+		t.Fatal("wrong password accepted")
+	}
+	if list, _ := loadSubscriptions(a.db); len(list) != 0 {
+		t.Fatal("partial restore")
+	}
+	if err = a.restore(raw, pass); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := getSub(a.db, s.ID)
+	if err != nil || restored.Name != s.Name || restored.Icon == s.Icon {
+		t.Fatal(err, restored)
+	}
+	if _, err = os.Stat(a.iconPath(restored.Icon)); err != nil {
+		t.Fatal(err)
+	}
+	c, _, _ = settings(a.db)
+	if c.PushUser != "private" || c.Feed == "" {
+		t.Fatal("lost encrypted credentials")
+	}
+	if a.db.QueryRow("SELECT hash FROM sessions").Scan(new(string)) != sql.ErrNoRows {
+		t.Fatal("session restored")
+	}
+	raw[len(raw)-1] ^= 1
+	if err = a.restore(raw, pass); err == nil {
+		t.Fatal("tampering accepted")
+	}
+}
+
+type transportFunc func(*http.Request) (*http.Response, error)
+
+func (fn transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
+func TestJobsAndReminders(t *testing.T) {
+	a := testApp(t, true)
+	c, _, _ := settings(a.db)
+	c.Webhook = "https://example.org"
+	c.Clock = "09:00"
+	if err := saveConfig(a.db, c); err != nil {
+		t.Fatal(err)
+	}
+	s := fixture(3)
+	s.Trial = s.Anchor
+	if err := saveSub(a.db, s); err != nil {
+		t.Fatal(err)
+	}
+	if len(reminders([]billing.Subscription{s}, c, a.now().Add(-2*time.Hour))) != 0 {
+		t.Fatal("too early")
+	}
+	calls := 0
+	prev := remote
+	defer func() { remote = prev }()
+	remote = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		raw, _ := io.ReadAll(r.Body)
+		if !bytes.Contains(raw, []byte("Testphase")) {
+			t.Error(string(raw))
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+	})}
+	for range 2 {
+		if err := a.tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Fatal("duplicate or missing reminder", calls)
+	}
+	files, err := filepath.Glob(filepath.Join(a.backups, "daily-*.subora"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	if len(reminders([]billing.Subscription{s}, c, a.now().Add(24*time.Hour))) != 1 {
+		t.Fatal("missed reminder")
+	}
+	s.Stop("2026-01-01", "2026-01-04")
+	if len(reminders([]billing.Subscription{s}, c, a.now())) != 0 {
+		t.Fatal("cancelled reminder")
+	}
+}
+
+func TestCurrencyAndFeed(t *testing.T) {
+	rates, day, err := parseRates([]byte(`<Envelope><Cube><Cube time="2026-01-02"><Cube currency="USD" rate="1.25"/></Cube></Cube></Envelope>`))
+	if err != nil || day != "2026-01-02" || rates["USD"] != 125000000 {
+		t.Fatal(err, rates, day)
+	}
+	a := testApp(t, true)
+	h := a.Handler()
+	s := fixture(5)
+	s.Name = "Name, with ;comma"
+	if e := saveSub(a.db, s); e != nil {
+		t.Fatal(e)
+	}
+	c, _, _ := settings(a.db)
+	c.Feed = token()
+	path := "/feed/" + c.Feed + ".ics"
+	saveConfig(a.db, c)
+	w := requestForm(h, "GET", path, nil, nil)
+	if !strings.Contains(w.Body.String(), `Name\, with \;comma`) || strings.Contains(w.Body.String(), "12.99") {
+		t.Fatal(w.Code)
+	}
+	c.Amounts = true
+	saveConfig(a.db, c)
+	if !strings.Contains(requestForm(h, "GET", path, nil, nil).Body.String(), "12.99 EUR") {
+		t.Fatal("missing amount")
+	}
+	c.Feed = token()
+	saveConfig(a.db, c)
+	if requestForm(h, "GET", path, nil, nil).Code != 404 {
+		t.Fatal("old token accepted")
+	}
+}
+
+func TestScreens(t *testing.T) {
+	a := testApp(t, true)
+	h := a.Handler()
+	s := fixture(5)
+	if err := saveSub(a.db, s); err != nil {
+		t.Fatal(err)
+	}
+	for _, panel := range []string{"general", "notifications", "category", "method", "display", "settings", "data", "about", "security"} {
+		w := requestForm(h, "GET", "/?panel="+panel, nil, nil)
+		if w.Code != 200 || strings.Contains(w.Body.String(), "ZgotmplZ") {
+			t.Fatal(panel, w.Code)
+		}
+	}
+}
+
+func BenchmarkPages(b *testing.B) {
+	a := testApp(b, true)
+	h := a.Handler()
+	err := transaction(a.db, func(tx *sql.Tx) error {
+		for i := range 1000 {
+			if err := saveSub(tx, fixture(i)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, target := range []string{"/", "/calendar", "/subscriptions", "/stats"} {
+		b.Run("GET"+target, func(b *testing.B) {
+			var durations []time.Duration
+			for b.Loop() {
+				start := time.Now()
+				w := requestForm(h, "GET", target, nil, nil)
+				if w.Code != 200 {
+					b.Fatal(w.Code)
+				}
+				durations = append(durations, time.Since(start))
+			}
+			slices.Sort(durations)
+			b.ReportMetric(float64(durations[(len(durations)-1)*95/100].Microseconds())/1000, "ms-p95")
+		})
+	}
+}
+
+func TestLeadTimeCatchUp(t *testing.T) {
+	c := defaults("en")
+	c.Due = "7,3,1"
+	c.Trials = "off"
+	now := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	s := fixture(2)
+	list := reminders([]billing.Subscription{s}, c, now)
+	if len(list) != 1 || !strings.HasSuffix(list[0].Key, "/3") {
+		t.Fatal(list)
+	}
+	s.Trial = s.Anchor
+	if len(reminders([]billing.Subscription{s}, c, now)) != 0 {
+		t.Fatal("trial overrides ignored")
+	}
+	s.Reminder = "2,1"
+	list = reminders([]billing.Subscription{s}, c, now)
+	if len(list) != 1 || !strings.HasSuffix(list[0].Key, "/2") {
+		t.Fatal(list)
+	}
+	list = reminders([]billing.Subscription{s}, c, now.AddDate(0, 0, 1))
+	if len(list) != 1 || !strings.HasSuffix(list[0].Key, "/1") {
+		t.Fatal(list)
+	}
+}
+
+func TestProxyAndIntegrationBoundary(t *testing.T) {
+	a := testApp(t, true)
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("X-Forwarded-For", "192.0.2.1, 192.0.2.2")
+	req.RemoteAddr = "127.0.0.1:8080"
+	if ip, secure := a.client(req); !secure || ip != "192.0.2.2" {
+		t.Fatal(ip, secure)
+	}
+	req.RemoteAddr = "192.0.2.3:8080"
+	if ip, secure := a.client(req); secure || ip != "192.0.2.3" {
+		t.Fatal(ip, secure)
+	}
+	t.Setenv("SUBORA_LOCAL_TARGETS", "ntfy.home:8080")
+	if !validTarget("http://ntfy.home:8080/topic") || validTarget("http://ntfy.home/topic") || validTarget("https://a:b@example.org") {
+		t.Fatal("incorrect URL validation")
+	}
+	c := defaults("en")
+	c.NtfyToken = "sensitive"
+	c.Ntfy = "https://example.com/old"
+	req.PostForm = url.Values{"section": {"notifications"}, "clock": {"09:00"}, "trials": {"1"}, "due": {"1"}, "ntfy": {"https://example.org/new"}}
+	if err := a.preferences(req, &c); err != nil || c.NtfyToken != "" {
+		t.Fatal("retained token", err)
+	}
+}
+
+func TestTotalsAndScheduledPrice(t *testing.T) {
+	a := testApp(t, true)
+	c := defaults("en")
+	annual := fixture(10)
+	annual.Unit = "year"
+	annual.Prices[0].Cents = 12000
+	annual.Price(billing.Price{From: "2026-01-08", Cents: 14400})
+	other := fixture(7)
+	other.Currency = "USD"
+	v := a.newView(httptest.NewRequest("GET", "/", nil), c, "", "app", false)
+	if err := v.populate([]billing.Subscription{annual, other}); err != nil {
+		t.Fatal(err)
+	}
+	if v.Total != 1000 || v.Expected != 14400 || v.Remaining != 14400 || !slices.Equal(v.Missing, []string{"USD"}) {
+		t.Fatal(v.Total, v.Expected, v.Remaining, v.Missing)
+	}
+	c.Manual["USD"] = 1e8
+	v = a.newView(httptest.NewRequest("GET", "/?period=year", nil), c, "", "app", false)
+	if err := v.populate([]billing.Subscription{annual, other}); err != nil {
+		t.Fatal(err)
+	}
+	if v.Total != 12000+12*1299 || v.Expected != 14400+1299 || len(v.Missing) != 0 {
+		t.Fatal(v.Total, v.Expected)
+	}
+}
+func TestAutomaticBackupRetentionAndPersistence(t *testing.T) {
+	a := testApp(t, true)
+	if err := a.configureBackup("local backup password", false); err != nil {
+		t.Fatal(err)
+	}
+	material, err := os.ReadFile(a.keyPath())
+	if err != nil || bytes.Contains(material, []byte("local backup password")) || len(material) != len(backupKey{}) {
+		t.Fatal("expected derived key material", err)
+	}
+	if err := saveSub(a.db, fixture(4)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a.now = func() time.Time { return time.Date(2026, 1, 10, 10, 0, 0, 0, time.UTC) }
+	if err := a.tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(a.backups)
+	if err != nil || len(entries) != 1 {
+		t.Fatal(err, entries)
+	}
+	raw, err := os.ReadFile(filepath.Join(a.backups, entries[0].Name()))
+	if err != nil || !bytes.HasPrefix(raw, []byte("SUB1")) {
+		t.Fatal(err)
+	}
+	if data, err := unpack(raw, "local backup password"); err != nil || len(data.Subscriptions) != 1 {
+		t.Fatal("automatic archive is not recoverable with its password", err)
+	}
+	if err = a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open(a.dir, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	list, err := loadSubscriptions(b.db)
+	if err != nil || len(list) != 1 || list[0].Name != "Service 4" {
+		t.Fatal(err, list)
+	}
+}
+func TestMalformedSubscriptionAndCSV(t *testing.T) {
+	a := testApp(t, true)
+	s := fixture(8)
+	if err := saveSub(a.db, s); err != nil {
+		t.Fatal(err)
+	}
+	c := defaults("en")
+	req := httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{"name": {"Service"}, "anchor": {"2026-04-04"}, "amount": {"5.54"}, "currency": {"EUR"}, "id": {s.ID}, "cycle": {"custom"}, "every": {"0"}, "unit": {"week"}, "action": {"save"}}
+	if err := a.edit(req, &c); err != errInput {
+		t.Fatal(err)
+	}
+	rows, err := parseCSV([]byte("name,price,next,cycle\nTest,2.50,2026-02-01,weekly\nTest,3.50,2026-03-01,weekly"), nil, c, "2026-01-01", nil)
+	if err != nil || rows.Count != 1 || rows.Lines[0].Sub.Unit != "week" || rows.Lines[1].State != "duplicate" {
+		t.Fatal(err, rows)
+	}
+}
+
+func TestForwardedHeadersAndLoginIsolation(t *testing.T) {
+	a := testApp(t, true)
+	req := httptest.NewRequest("POST", "/login", nil)
+	req.RemoteAddr = "127.0.0.1:8000"
+	if ip, _ := a.client(req); ip != "127.0.0.1" {
+		t.Fatal(ip)
+	}
+	req.Header.Add("X-Forwarded-For", "192.0.2.3")
+	req.Header.Add("X-Forwarded-For", "192.0.2.4, 127.0.0.2")
+	if ip, _ := a.client(req); ip != "127.0.0.2" {
+		t.Fatal(ip)
+	}
+	req.Header.Del("X-Forwarded-For")
+	req.PostForm = url.Values{"password": {"legitimate login"}}
+	for i := range 512 {
+		a.attempts[fmt.Sprint(i)] = attempt{6, a.now().Add(time.Minute)}
+	}
+	if err := a.checkPassword(req, passwordHash("legitimate login", token())); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.checkPassword(req, "invalid"); err != errLogin || len(a.attempts) != 512 {
+		t.Fatal(err, len(a.attempts))
+	}
+}
+
+func TestDismissMultipleLeadsAndSafeRedirect(t *testing.T) {
+	a := testApp(t, true)
+	c := defaults("en")
+	c.Due = "7,3,1"
+	subs := []billing.Subscription{fixture(2)}
+	list, err := a.alerts(subs, c, a.now())
+	if err != nil || len(list) != 1 {
+		t.Fatal(err, list)
+	}
+	req := httptest.NewRequest("POST", "/dismiss", nil)
+	req.PostForm = url.Values{"event": {list[0].Key}}
+	if err = a.dismiss(req, c); err != nil {
+		t.Fatal(err)
+	}
+	if remaining, err := a.alerts(subs, c, a.now()); err != nil || len(remaining) != 0 {
+		t.Fatal(remaining, err)
+	}
+	w := httptest.NewRecorder()
+	redirect(w, req, "https:///stats")
+	if w.Header().Get("Location") != "/" {
+		t.Fatal(w.Header())
+	}
+}
+
+func TestRestoreWhileNotificationIsInFlight(t *testing.T) {
+	a := testApp(t, true)
+	raw, err := a.archive("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, _ := settings(a.db)
+	c.Webhook = "https://example.org/hook"
+	if err = saveConfig(a.db, c); err != nil {
+		t.Fatal(err)
+	}
+	if err = saveSub(a.db, fixture(3)); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	prev := remote
+	defer func() { remote = prev }()
+	remote = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		close(entered)
+		<-release
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+	})}
+	done := make(chan error, 1)
+	go func() { done <- a.tick(context.Background()) }()
+	select {
+	case <-entered:
+	case e := <-done:
+		t.Fatalf("notification was not dispatched: %v", e)
+	}
+	if a.jobsMu.TryLock() {
+		a.jobsMu.Unlock()
+		close(release)
+		<-done
+		t.Fatal("restore can race with job")
+	}
+	h := a.Handler()
+	response := requestForm(h, "GET", "/", nil, nil)
+	close(release)
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != 200 {
+		t.Fatal(response.Code)
+	}
+	if err = a.restore(raw, ""); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = a.db.QueryRow("SELECT (SELECT COUNT(*) FROM deliveries) + (SELECT COUNT(*) FROM jobs)").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}
+
+func TestGeneralAndManualRateForms(t *testing.T) {
+	a := testApp(t, true)
+	h := a.Handler()
+	page := requestForm(h, "GET", "/?panel=general", nil, nil)
+	csrf := regexp.MustCompile(`name="csrf" value="([a-f0-9]+)"`).FindStringSubmatch(page.Body.String())[1]
+	for _, tc := range []struct {
+		name string
+		form url.Values
+		rate int64
+	}{
+		{"general", url.Values{"section": {"general"}, "zone": {"Europe/London"}, "currency": {"GBP"}, "auto": {"1"}}, 0},
+		{"add", url.Values{"section": {"rate"}, "currency": {"usd"}, "value": {"1,125"}}, 112500000},
+		{"change", url.Values{"section": {"rate"}, "currency": {"USD"}, "value": {"1.25"}}, 125000000},
+		{"clear", url.Values{"section": {"rate"}, "currency": {"USD"}, "value": {""}}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.form.Set("csrf", csrf)
+			w := requestForm(h, "POST", "/settings", tc.form, page.Result().Cookies())
+			if w.Code != 303 {
+				t.Fatalf("save failed: HTTP %d", w.Code)
+			}
+			c, _, err := settings(a.db)
+			if err != nil || c.Language != "de" || c.Currency != "GBP" || c.Zone != "Europe/London" || !c.AutoRates || c.Manual["USD"] != tc.rate {
+				t.Fatal(err, c)
+			}
+		})
+	}
+}

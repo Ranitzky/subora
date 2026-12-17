@@ -1,0 +1,153 @@
+{{define "settings"}}
+{{if eq .Panel "settings"}}
+<div class="menu">
+  {{range .Sections}}
+  <a href="{{$.URL "panel" .Key}}">{{template "icon" .Icon}}<span class="grow">{{t .Text}}</span>{{if and (eq .Key "about") $.Update}}<i class="badge">{{$.Latest}}</i>{{end}}{{template "icon" "chevron-right"}}</a>
+  {{end}}
+</div>
+{{if .Secure}}
+<form method="post" action="/logout">
+  {{template "csrf" .}}
+  <button class="wide">{{template "icon" "log-out"}}{{t "Sign out"}}</button>
+</form>
+{{end}}
+{{else if eq .Panel "general"}}
+<form action="/settings" method="post" class="stack" data-watch>
+  {{template "csrf" .}}<input type="hidden" name="section" value="general">
+  {{template "defaults" .}}
+  <label class="choice"><input type="checkbox" name="auto" value="1" {{if .AutoRates}}checked{{end}}>
+  {{t "Refresh ECB rates daily"}}</label>
+  <small>{{t "Only when foreign currencies are in use"}}{{if .RateDate}} · {{.RateDate}}{{end}}</small>
+  {{template "save"}}
+</form>
+<h3>{{t "Exchange rates"}}</h3>
+<small>{{t "Units per EUR. Leave the rate blank to remove an override."}}</small>
+{{range $code,$v:=.Manual}}
+<div class="bar">
+  <span>{{$code}}</span><b>{{rate $v}}</b>
+</div>
+{{end}}
+<form action="/settings" method="post" class="stack">
+  {{template "csrf" .}}<input type="hidden" name="section" value="rate">
+  <div class="pair">
+    <label>{{t "Currency"}}{{template "currency" "USD"}}</label>
+    <label>{{t "Rate"}}<input name="value" inputmode="decimal" placeholder="{{decimal 108}}">
+    </label>
+  </div>
+  {{template "save"}}
+</form>
+{{else if eq .Panel "display"}}
+<form action="/settings" method="post" class="stack" id="display">
+  {{template "csrf" .}}<input type="hidden" name="section" value="display">
+  {{template "language" .}}
+  <label>{{t "Theme"}}
+  <select name="theme">
+    {{range list "system" "dark" "light"}}<option value="{{.}}" {{if eq $.Theme .}}selected{{end}}>{{t .}}</option>
+    {{end}}
+  </select>
+  </label>
+  <fieldset>
+    <legend>{{t "Accent colour"}}</legend>
+    <div class="actions">
+      {{range .Accents}}
+      <label class="swatch" data-accent="{{.}}" title="{{t .}}"><input type="radio" name="accent" value="{{.}}" aria-label="{{t .}}" {{if eq $.Accent .}}checked{{end}}>
+      </label>
+      {{end}}
+    </div>
+  </fieldset>
+</form>
+{{else if or (eq .Panel "category") (eq .Panel "method")}}
+{{$items:=.Methods}}{{if eq .Panel "category"}}{{$items = .Config.Categories}}{{end}}
+{{range $items}}
+<form method="post" action="/settings" class="inline">
+  {{template "csrf" $}}<input type="hidden" name="section" value="{{$.Panel}}">
+  <input type="hidden" name="old" value="{{.}}">
+  <input aria-label="{{.}}" name="value" value="{{.}}" maxlength="90" required>
+  <button class="square" aria-label="{{t "Save"}}">{{template "icon" "check"}}</button>
+  <button type="submit" class="square danger" name="remove" value="1" aria-label="{{t "Delete"}}" data-confirm="{{t "Remove and unassign from subscriptions?"}}">{{template "icon" "trash-2"}}</button>
+</form>
+{{end}}
+<form method="post" action="/settings" class="inline">
+  {{template "csrf" .}}<input type="hidden" name="section" value="{{.Panel}}">
+  <input name="value" placeholder="{{t "New name"}}" aria-label="{{t "New name"}}" maxlength="90" required>
+  <button>{{template "icon" "plus"}}{{t "Add"}}</button>
+</form>
+{{else if eq .Panel "notifications"}}
+<form action="/settings" method="post" class="stack" data-watch>
+  {{template "csrf" .}}<input type="hidden" name="section" value="notifications">
+  <small>{{t "Days before, e.g. 7,3,1 or off"}}</small>
+  <div class="pair">
+    <label>{{t "Payments"}}<input name="due" required value="{{.Due}}">
+    </label>
+    <label>{{t "Trials"}}<input name="trials" required value="{{.Trials}}">
+    </label>
+  </div>
+  <label>{{t "Time"}}<input name="clock" type="time" required value="{{.Clock}}">
+  </label>
+  <small>{{t "Blank fields keep existing credentials. Save before testing."}}</small>
+  {{range list "ntfy" "bearer" "webhook" "user" "token"}}
+  <label>{{t .}}<input name="{{.}}" type="password" autocomplete="new-password" placeholder="{{if or (and (eq . "ntfy") $.Ntfy) (and (eq . "bearer") $.NtfyToken) (and (eq . "webhook") $.Webhook) (and (eq . "user") $.PushUser) (and (eq . "token") $.PushToken)}}••••••••{{end}}">
+  </label>
+  <label class="choice"><input type="checkbox" name="{{.}}-clear" value="1">
+  {{t "Clear"}}</label>
+  {{end}}
+  {{template "save"}}
+</form>
+<form action="/test" method="post" class="actions">
+  {{template "csrf" .}}
+  {{if .Ntfy}}
+  <button name="channel" value="ntfy">{{t "Test ntfy"}}</button>
+  {{end}}{{if .Webhook}}
+  <button name="channel" value="webhook">{{t "Test Webhook"}}</button>
+  {{end}}{{if and .PushUser .PushToken}}
+  <button name="channel" value="pushover">{{t "Test Pushover"}}</button>
+  {{end}}
+</form>
+<h3>iCal</h3>
+<form action="/settings" method="post" class="stack">
+  {{template "csrf" .}}<input type="hidden" name="section" value="feed">
+  <label class="choice"><input type="checkbox" name="enabled" value="1" {{if .Feed}}checked{{end}}>
+  {{t "Enable private calendar URL"}}</label>
+  <label class="choice"><input type="checkbox" name="amounts" value="1" {{if .Amounts}}checked{{end}}>
+  {{t "Show amounts"}}</label>
+  {{if .Feed}}<input readonly id="feed" aria-label="iCal" value="/feed/{{.Feed}}.ics">
+  <button name="rotate" value="1">{{t "Replace URL"}}</button>
+  {{end}}
+  {{template "save"}}
+</form>
+{{else if eq .Panel "security"}}
+<form action="/password" method="post" class="stack">
+  {{template "csrf" .}}
+  {{if .Secure}}
+  <label>{{t "Current password"}}<input type="password" autocomplete="current-password" name="password" required>
+  </label>
+  {{else}}
+  <p class="warning">{{t "Anyone who can reach Subora will have full access."}}</p>
+  {{end}}
+  <label>{{t "New password"}}<input type="password" autocomplete="new-password" name="new" minlength="12" maxlength="512" placeholder="{{t "At least 12 characters"}}" required>
+  </label>
+  <button class="primary">{{if .Secure}}{{t "Change password"}}{{else}}{{t "Enable login"}}{{end}}</button>
+  {{if .Secure}}
+  <button class="danger" formnovalidate name="disable" value="1" data-confirm="{{t "Anyone who can reach Subora will have full access."}}">{{t "Disable login"}}</button>
+  {{end}}
+</form>
+{{if .Secure}}
+<h3>{{t "Signed-in devices"}}</h3>
+{{range .Devices}}
+<form class="inline" method="post" action="/revoke">
+  {{template "csrf" $}}<input type="hidden" name="hash" value="{{.Hash}}">
+  <small class="grow">{{if .Current}}<b>{{t "This device"}}</b><br>{{end}}{{.Name}}</small>
+  <button>{{t "Revoke"}}</button>
+</form>
+{{end}}{{end}}
+{{else if eq .Panel "data"}}{{template "data" .}}
+{{else if eq .Panel "about"}}
+<h3>Subora · {{.Version}}</h3>
+<a class="link" href="https://github.com/ranitzky/subora/releases" rel="noreferrer" target="_blank">{{t "Release notes"}} {{.Latest}}{{template "icon" "external-link"}}</a>
+<form action="/settings" method="post" class="stack">
+  {{template "csrf" .}}<input type="hidden" name="section" value="about">
+  <label class="choice"><input type="checkbox" name="updates" value="1" {{if .Updates}}checked{{end}}>
+  {{t "Check GitHub daily for updates"}}</label>
+  {{template "save"}}
+</form>
+{{end}}{{end}}

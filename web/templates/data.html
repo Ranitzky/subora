@@ -1,0 +1,79 @@
+{{define "data"}}
+<h3>CSV</h3>
+<div class="actions">
+  <a class="link" href="/export.csv">{{template "icon" "download"}}{{t "Export"}}</a>
+  <a class="link" href="/sample.csv">{{t "Sample"}}</a>
+</div>
+<form method="post" action="/import" enctype="multipart/form-data" class="stack">
+  {{template "csrf" .}}
+  <label>{{t "Import CSV"}}<input name="csv" type="file" accept=".csv,text/csv" required>
+  </label>
+  <button>{{t "Preview"}}</button>
+</form>
+<h3>{{t "Daily backups"}}</h3>
+<form action="/settings" method="post" class="stack">
+  {{template "csrf" .}}<input type="hidden" name="section" value="data">
+  <label>{{t "Retention in days"}}<input type="number" required min="1" max="365" name="retention" value="{{.Retention}}">
+  </label>
+  <label>{{t "Backup password"}}<input type="password" name="pass" autocomplete="new-password" minlength="12" placeholder="{{if .Encrypted}}••••••••{{else}}{{t "Optional"}}{{end}}">
+  </label>
+  {{if .Encrypted}}
+  <label class="choice"><input type="checkbox" name="clear" value="1">
+  {{t "Disable backup encryption"}}</label>
+  {{end}}
+  {{template "save"}}
+</form>
+<h3>{{t "Download backup"}}</h3>
+<form method="post" action="/backup" class="stack">
+  {{template "csrf" .}}
+  <label>{{t "Backup password"}}<input name="pass" autocomplete="new-password" type="password" minlength="12" placeholder="{{t "Optional"}}">
+  </label>
+  <small>{{t "Only encrypted backups include service credentials and the calendar URL."}}</small>
+  <button>{{template "icon" "download"}}{{t "Download backup"}}</button>
+</form>
+<h3>{{t "Restore"}}</h3>
+<form method="post" action="/restore" enctype="multipart/form-data" class="stack">
+  {{template "csrf" .}}
+  <label>{{t "Backup file"}}<input type="file" name="archive" required>
+  </label>
+  <label>{{t "Backup password"}}<input type="password" autocomplete="off" name="pass">
+  </label>
+  <label class="choice"><input type="checkbox" required name="confirm" value="1">
+  {{t "Replace current data and sign out all devices"}}</label>
+  <button class="danger">{{t "Restore"}}</button>
+</form>
+{{end}}
+
+{{define "import"}}
+<div class="import box">
+  <div class="bar">
+    <h1>{{t "Import CSV"}}</h1>
+    <a href="/?panel=data">{{t "Cancel"}}</a>
+  </div>
+  <form method="post" action="/import" enctype="multipart/form-data" class="stack">
+    {{template "csrf" .}}
+    <input type="hidden" name="raw" value="{{.CSV.Raw}}">
+    <div class="mapping">
+      {{range $i,$name:=.CSV.Columns}}
+      <label>{{t $name}}
+      <select name="map-{{$name}}">
+        <option value="-1">—</option>
+        {{range $j,$title:=$.CSV.Header}}<option value="{{$j}}" {{if eq (index $.CSV.Mapping $i) $j}}selected{{end}}>{{$title}}</option>
+        {{end}}
+      </select>
+      </label>
+      {{end}}
+    </div>
+    <button>{{t "Update preview"}}</button>
+    <div class="preview">
+      {{range .CSV.Lines}}
+      <div class="row">
+        <small>{{.Number}}</small>
+        <b class="grow">{{.Name}}</b><span>{{.Amount}}</span><span class="badge">{{t .State}}</span>
+      </div>
+      {{end}}
+    </div>
+    <button name="confirm" value="{{.CSV.Stamp}}" class="primary" {{if not .CSV.Count}}disabled{{end}}>{{t "Import valid rows"}} · {{.CSV.Count}}</button>
+  </form>
+</div>
+{{end}}

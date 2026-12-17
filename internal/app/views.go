@@ -1,0 +1,508 @@
+package app
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/ranitzky/subora/internal/billing"
+	"github.com/ranitzky/subora/web"
+)
+
+type option struct{ Key, Text, Icon string }
+type item struct {
+	billing.Subscription
+	Status, Logo, Initial, Manage string
+	Next                          billing.Day
+	Due, Average, Current         int64
+	Missing                       bool
+}
+
+type group struct {
+	Name         string
+	Sum          int64
+	Start, Share int
+}
+
+type cell struct {
+	Day     billing.Day
+	Current bool
+	Events  []item
+}
+
+type view struct {
+	Config
+	Path, Screen, Title, CSRF, Version, Base, Panel, Back, Edit, NextPage, PrevPage string
+	Secure, Encrypted, Year, Update                                                 bool
+	Today                                                                           billing.Day
+	Query                                                                           url.Values
+	Nav, Sections                                                                   []option
+	Devices                                                                         []device
+	CSV                                                                             csvPreview
+	Statuses, Cycles, Units, Accents, Week                                          []string
+	Rows, Upcoming, Top                                                             []item
+	Focus                                                                           item
+	Total, Remaining, Expected, Maximum                                             int64
+	Categories, Payments, Trend                                                     []group
+	Missing                                                                         []string
+	Active, Count, Matches                                                          int
+	Estimated                                                                       bool
+	Alerts                                                                          []notice
+	Month, Prev, Next, MonthTitle                                                   string
+	Days                                                                            []cell
+}
+
+func choose(lang, en, de string) string {
+	if lang == "de" {
+		return de
+	}
+	return en
+}
+
+var months = []string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}
+
+func monthName(lang string, t time.Time) string {
+	return choose(lang, t.Month().String(), months[int(t.Month())-1])
+}
+
+func dateLabel(lang string, d billing.Day) string {
+	if d == "" {
+		return "—"
+	}
+	t := d.Time()
+	return choose(lang, t.Format("Jan 2, 2006"), t.Format("02.01.2006"))
+}
+
+func money(lang string, n int64, currency string) string {
+	v := billing.Decimal(n)
+	symbol := map[string]string{"EUR": "€", "GBP": "£", "USD": "$"}[currency]
+	if lang == "de" {
+		v = strings.Replace(v, ".", ",", 1)
+		if symbol != "" {
+			return v + " " + symbol
+		}
+	}
+	if symbol != "" {
+		return symbol + v
+	}
+	return v + " " + currency
+}
+
+func templates() (map[string]*template.Template, error) {
+	result := map[string]*template.Template{}
+	for _, lang := range []string{"en", "de"} {
+		raw, err := fs.ReadFile(web.Files, "locales/"+lang+".json")
+		if err != nil {
+			return nil, err
+		}
+		dict := map[string]string{}
+		if err = json.Unmarshal(raw, &dict); err != nil {
+			return nil, err
+		}
+		tr := func(s string) string {
+			if v, ok := dict[s]; ok {
+				return v
+			}
+			return s
+		}
+		funcs := template.FuncMap{
+			"t": tr, "list": func(s ...string) []string { return s },
+			"money": func(n int64, c string) string { return money(lang, n, c) },
+			"decimal": func(n int64) string {
+				return choose(lang, billing.Decimal(n), strings.Replace(billing.Decimal(n), ".", ",", 1))
+			},
+			"date": func(d billing.Day) string { return dateLabel(lang, d) },
+			"short": func(d billing.Day) string {
+				if d == "" {
+					return "—"
+				}
+				t := d.Time()
+				return choose(lang, t.Format("Jan 2"), fmt.Sprintf("%d. %s", t.Day(), string([]rune(monthName(lang, t))[:3])))
+			},
+			"day": func(d billing.Day) int { return d.Time().Day() },
+			"rate": func(n int64) string {
+				return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%d.%08d", n/1e8, n%1e8), "0"), ".")
+			},
+			"cycle": cycleKey, "interval": func(s billing.Subscription) string {
+				key := cycleKey(s)
+				if key == "custom" {
+					return fmt.Sprintf("%s %d %s", tr("Every"), s.Every, tr(s.Unit+"s"))
+				}
+				return tr(key)
+			},
+			"join": strings.Join, "neg": func(n int) int { return -n },
+		}
+		tmpl, err := template.New("main").Funcs(funcs).ParseFS(web.Files, "templates/*.html")
+		if err != nil {
+			return nil, err
+		}
+		result[lang] = tmpl
+	}
+	return result, nil
+}
+
+func (a *App) newView(r *http.Request, c Config, stamp, screen string, secure bool) view {
+	v := view{Config: c, Path: r.URL.Path, Query: r.URL.Query(), Screen: screen, Secure: secure, CSRF: stamp, Today: billing.Date(c.now(a.now())), Version: Version, Update: c.Updates && c.Latest != "" && c.Latest != Version}
+	v.Nav = []option{
+		{"/", "Overview", "layout-dashboard"},
+		{"/subscriptions", "Subscriptions", "layers"},
+		{"/calendar", "Calendar", "calendar-days"},
+		{"/stats", "Statistics", "chart-no-axes-column"},
+	}
+	v.Sections = []option{
+		{"general", "General", "sliders-horizontal"},
+		{"display", "Appearance", "palette"},
+		{"category", "Categories", "tag"},
+		{"method", "Payment methods", "credit-card"},
+		{"notifications", "Notifications", "bell"},
+		{"security", "Security", "shield-check"},
+		{"data", "Data & backups", "database"},
+		{"about", "About Subora", "info"},
+	}
+	v.Statuses = []string{"active", "trial", "paused", "cancelled", "ended"}
+	v.Cycles = []string{"1-week", "1-month", "3-month", "6-month", "1-year", "custom"}
+	v.Units = []string{"day", "week", "month", "year"}
+	v.Accents = []string{"mint", "blue", "violet", "orange", "rose"}
+	v.Week = strings.Fields(choose(c.Language, "Mon Tue Wed Thu Fri Sat Sun", "Mo Di Mi Do Fr Sa So"))
+	for _, o := range v.Nav {
+		if v.Path == o.Key {
+			v.Title = o.Text
+		}
+	}
+	v.Edit = v.Query.Get("edit")
+	v.Panel = v.Query.Get("panel")
+	v.Year = v.Path == "/" && v.Query.Get("period") == "year"
+	q := r.URL.Query()
+	q.Del("edit")
+	q.Del("panel")
+	q.Del("saved")
+	v.Base = v.Path
+	if len(q) > 0 {
+		v.Base += "?" + q.Encode()
+	}
+	v.Back = v.Base
+	return v
+}
+
+func (v view) URL(key, val string) string {
+	u, _ := url.Parse(v.Base)
+	q := u.Query()
+	if val != "" {
+		q.Set(key, val)
+	} else {
+		q.Del(key)
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func (v view) Return() string {
+	if v.Panel != "" {
+		return v.URL("panel", v.Panel) + "&saved=1"
+	}
+	return v.Base
+}
+
+func (v view) Section() string {
+	for _, o := range v.Sections {
+		if v.Panel == o.Key {
+			return o.Text
+		}
+	}
+	return "Settings"
+}
+
+func (a *App) screen(w http.ResponseWriter, r *http.Request, stamp string, c Config, screen string, secure bool) error {
+	v := a.newView(r, c, stamp, screen, secure)
+	if screen == "app" {
+		if v.Panel != "" && v.Panel != "settings" {
+			v.Back = v.URL("panel", "settings")
+		}
+		if v.Panel == "security" {
+			d, err := a.devices(r)
+			if err != nil {
+				return err
+			}
+			v.Devices = d
+		}
+		if v.Panel == "data" {
+			_, err := os.Stat(a.keyPath())
+			v.Encrypted = err == nil
+		}
+		subs, err := loadSubscriptions(a.db)
+		if err != nil {
+			return err
+		}
+		if err = v.populate(subs); err != nil {
+			return err
+		}
+		if v.Path == "/" {
+			v.Alerts, err = a.alerts(subs, c, c.now(a.now()))
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return a.render(w, v)
+}
+
+func (a *App) render(w http.ResponseWriter, v view) error {
+	var buf bytes.Buffer
+	if err := a.views[v.Language].ExecuteTemplate(&buf, "page", v); err != nil {
+		return fmt.Errorf("render: %w", err)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+func (a *App) renderError(w http.ResponseWriter, r *http.Request, code int) {
+	c, _, _ := settings(a.db)
+	if c.Language == "" {
+		c = defaults(browserLanguage(r))
+	}
+	v := a.newView(r, c, "", "error", false)
+	v.Title = strconv.Itoa(code)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	a.render(w, v)
+}
+
+var brands = map[string]string{"netflix": "https://www.netflix.com/youraccount", "spotify": "https://www.spotify.com/account/", "youtube": "https://www.youtube.com/paid_memberships", "apple": "https://account.apple.com/", "google": "https://play.google.com/store/account/subscriptions", "github": "https://github.com/settings/billing", "figma": "", "dropbox": "", "notion": "", "discord": "", "twitch": "", "patreon": "", "icloud": "", "wise": "", "visa": "", "paypal": "", "stripe": ""}
+
+func entry(s billing.Subscription, today billing.Day) item {
+	v := item{Subscription: s, Next: s.Next(today), Status: s.Status(today), Manage: s.Link, Current: s.PriceAt(today)}
+	v.Due = s.PriceAt(max(today, v.Next))
+	for _, key := range strings.FieldsFunc(strings.ToLower(s.Name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }) {
+		if link, ok := brands[key]; ok {
+			v.Logo = key
+			if v.Manage == "" {
+				v.Manage = link
+			}
+			break
+		}
+	}
+	chars := []rune(strings.ToUpper(s.Name))
+	v.Initial = string(chars[:min(2, len(chars))])
+	return v
+}
+
+func groups(data map[string]int64) []group {
+	var total int64
+	var result []group
+	for k, n := range data {
+		if k == "" {
+			k = "Unassigned"
+		}
+		result = append(result, group{Name: k, Sum: n})
+		total += n
+	}
+	slices.SortFunc(result, func(a, b group) int {
+		if a.Sum == b.Sum {
+			return strings.Compare(a.Name, b.Name)
+		}
+		if a.Sum > b.Sum {
+			return -1
+		}
+		return 1
+	})
+	var partial int64
+	for i, g := range result {
+		start := int(float64(partial) * 100 / float64(max(1, total)))
+		partial += g.Sum
+		result[i].Start = start
+		result[i].Share = int(float64(partial)*100/float64(max(1, total))) - start
+	}
+	return result
+}
+
+func (v *view) populate(subs []billing.Subscription) error {
+	today := v.Today
+	start := today.Month(0)
+	end := today.Month(1)
+	from := start.Month(-11)
+	v.Count = len(subs)
+	v.Focus = item{Subscription: billing.Subscription{Currency: v.Currency, Anchor: today, Every: 1, Unit: "month"}, Next: today}
+	rates := v.rates()
+	categories := map[string]int64{}
+	methods := map[string]int64{}
+	trend := map[string]int64{}
+	for _, s := range subs {
+		row := entry(s, today)
+		if s.ID == v.Edit {
+			v.Focus = row
+		}
+		converted, ok := rates.Convert(row.Current, s.Currency, v.Currency)
+		row.Missing = !ok
+		if !ok && !slices.Contains(v.Missing, s.Currency) {
+			v.Missing = append(v.Missing, s.Currency)
+		}
+		if ok {
+			row.Average = s.Average(converted, v.Year)
+		}
+		if row.Status == "active" && s.Since <= today {
+			v.Active++
+			if ok {
+				v.Total += row.Average
+				categories[s.Category] += row.Average
+				methods[s.Method] += row.Average
+				v.Top = append(v.Top, row)
+			}
+		}
+		if row.Next != "" {
+			v.Upcoming = append(v.Upcoming, row)
+		}
+		if v.Path == "/subscriptions" && v.matches(row) {
+			v.Rows = append(v.Rows, row)
+		}
+		if v.Path == "/" || v.Path == "/stats" {
+			begin := start
+			if v.Path == "/stats" {
+				begin = from
+			}
+			s.Occurrences(begin, end, func(day billing.Day, n int64) bool {
+				amount, ok := rates.Convert(n, s.Currency, v.Currency)
+				if !ok {
+					return true
+				}
+				if day >= start {
+					v.Expected += amount
+				}
+				if day >= today {
+					v.Remaining += amount
+				}
+				if day < s.Created {
+					v.Estimated = true
+				}
+				trend[string(day)[:7]] += amount
+				return true
+			})
+		}
+	}
+	if v.Edit != "" && v.Edit != "new" && v.Focus.ID == "" {
+		return sql.ErrNoRows
+	}
+	v.Categories = groups(categories)
+	v.Payments = groups(methods)
+	v.sortRows()
+	if v.Path == "/stats" {
+		for i := range 12 {
+			d := from.Month(i)
+			n := trend[string(d)[:7]]
+			v.Maximum = max(v.Maximum, n)
+			v.Trend = append(v.Trend, group{Name: string([]rune(monthName(v.Language, d.Time()))[:3]), Sum: n})
+		}
+		v.Maximum = max(1, v.Maximum)
+	}
+	if v.Path == "/calendar" {
+		v.calendar(subs)
+	}
+	return nil
+}
+
+func (v *view) sortRows() {
+	byDate := func(a, b item) int {
+		if a.Next == b.Next {
+			return strings.Compare(a.Name, b.Name)
+		}
+		if a.Next == "" {
+			return 1
+		}
+		if b.Next == "" {
+			return -1
+		}
+		return strings.Compare(string(a.Next), string(b.Next))
+	}
+	byAmount := func(a, b item) int {
+		if a.Missing != b.Missing {
+			if a.Missing {
+				return 1
+			}
+			return -1
+		}
+		if a.Average > b.Average {
+			return -1
+		}
+		if a.Average < b.Average {
+			return 1
+		}
+		return byDate(a, b)
+	}
+	slices.SortFunc(v.Upcoming, byDate)
+	v.Upcoming = v.Upcoming[:min(7, len(v.Upcoming))]
+	if v.Path == "/subscriptions" {
+		less := byDate
+		switch v.Query.Get("sort") {
+		case "name":
+			less = func(a, b item) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) }
+		case "price":
+			less = byAmount
+		}
+		slices.SortFunc(v.Rows, less)
+		v.Matches = len(v.Rows)
+		page := min(max(0, (v.Matches-1)/40), max(0, number(v.Query.Get("page"))))
+		if page > 0 {
+			v.PrevPage = v.URL("page", strconv.Itoa(page-1))
+		}
+		if (page+1)*40 < v.Matches {
+			v.NextPage = v.URL("page", strconv.Itoa(page+1))
+		}
+		v.Rows = v.Rows[page*40 : min(v.Matches, (page+1)*40)]
+	}
+	if v.Path == "/stats" {
+		slices.SortFunc(v.Top, byAmount)
+		v.Top = v.Top[:min(5, len(v.Top))]
+	}
+}
+
+func (v view) matches(row item) bool {
+	q := v.Query
+	status := q.Get("status")
+	if status == "" && row.Status == "ended" || status != "" && status != "all" && status != row.Status {
+		return false
+	}
+	if cat := q.Get("category"); cat != "" && cat != row.Category {
+		return false
+	}
+	if method := q.Get("method"); method != "" && method != row.Method {
+		return false
+	}
+	return strings.Contains(strings.ToLower(row.Name+" "+row.Plan+" "+row.Notes), strings.ToLower(q.Get("q")))
+}
+
+func (v *view) calendar(subs []billing.Subscription) {
+	start := billing.Day(v.Query.Get("month") + "-01")
+	if !start.Valid() {
+		start = v.Today.Month(0)
+	}
+	v.Month = string(start)[:7]
+	v.Prev = string(start.Month(-1))[:7]
+	v.Next = string(start.Month(1))[:7]
+	v.MonthTitle = fmt.Sprintf("%s %d", monthName(v.Language, start.Time()), start.Time().Year())
+	begin := start.Add(-((int(start.Time().Weekday()) + 6) % 7))
+	end := start.Month(1)
+	for day := begin; day < end || len(v.Days)%7 != 0; day = day.Add(1) {
+		v.Days = append(v.Days, cell{Day: day, Current: day >= start && day < end})
+	}
+	for _, s := range subs {
+		row := entry(s, v.Today)
+		s.Occurrences(start, end, func(day billing.Day, n int64) bool {
+			i := begin.Until(day)
+			row.Due = n
+			row.Next = day
+			v.Days[i].Events = append(v.Days[i].Events, row)
+			return true
+		})
+	}
+}

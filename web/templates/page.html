@@ -1,0 +1,141 @@
+{{define "icon"}}
+<svg class="ico" aria-hidden="true">
+  <use href="/static/ui.svg#{{.}}"></use>
+</svg>
+{{end}}
+
+{{define "brand"}}
+<a class="brand" href="/"><img src="/static/mark.svg" width="32" height="32" alt="">Subora</a>
+{{end}}
+
+{{define "csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="return" value="{{.Return}}">
+{{end}}
+
+{{define "save"}}
+<button class="primary" type="submit">{{template "icon" "check"}}{{t "Save"}}</button>
+{{end}}
+
+{{define "currency"}}<input name="currency" required value="{{.}}" list="currencies" maxlength="3" pattern="[a-zA-Z]{3}" autocomplete="off">
+{{end}}
+
+{{define "language"}}
+<label>{{t "Language"}}
+<select name="language">
+  <option value="de" {{if eq .Language "de"}}selected{{end}}>Deutsch</option>
+  <option value="en" {{if eq .Language "en"}}selected{{end}}>English</option>
+</select>
+</label>
+{{end}}
+
+{{define "defaults"}}
+<div class="pair">
+  <label>{{t "Currency"}}{{template "currency" .Currency}}</label>
+  <label>{{t "Time zone"}}<input required name="zone" list="zones" value="{{.Zone}}">
+  </label>
+</div>
+<datalist id="zones">
+</datalist>
+{{end}}
+
+{{define "page"}}<!DOCTYPE html>
+<html lang="{{.Language}}" data-theme="{{.Theme}}" data-accent="{{.Accent}}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>{{if .Title}}{{t .Title}} · {{end}}Subora</title>
+    <link rel="icon" href="/static/mark.svg">
+    <link rel="apple-touch-icon" href="/static/icon-192.png">
+    <link rel="manifest" href="/static/manifest.webmanifest">
+    <link rel="stylesheet" href="/static/style.css">
+    <script defer src="/static/app.js"></script>
+  </head>
+  <body data-unsaved="{{t "Discard unsaved changes?"}}">
+    <datalist id="currencies">
+      {{range list "EUR" "USD" "GBP" "CHF" "CAD" "AUD" "JPY" "SEK" "PLN" "NOK" "INR" "CNY" "DKK" "NZD" "CZK"}}<option value="{{.}}"></option>
+      {{end}}
+    </datalist>
+    {{if eq .Screen "app"}}
+    <aside>
+      {{template "brand"}}
+      <nav>
+        {{range .Nav}}
+        <a href="{{.Key}}" {{if eq $.Path .Key}}aria-current="page"{{end}}>{{template "icon" .Icon}}{{t .Text}}</a>
+        {{end}}
+      </nav>
+      <span class="sidefoot">Subora · {{.Version}}</span>
+    </aside>
+    <main>
+      <header>
+        <h1>{{t .Title}}</h1>
+        <a class="primary new" href="{{.URL "edit" "new"}}" aria-label="{{t "Add subscription"}}">{{template "icon" "plus"}}<span>{{t "Add subscription"}}</span></a>
+        <a class="square {{if .Update}}dot{{end}}" href="{{.URL "panel" "settings"}}" aria-label="{{t "Settings"}}">{{template "icon" "sliders-horizontal"}}</a>
+      </header>
+      {{if .Missing}}
+      <p class="warning">{{t "Excluded from totals because rates are missing"}} · {{join .Missing ", "}}
+      <a href="{{.URL "panel" "general"}}">{{t "Exchange rates"}}</a>
+      </p>
+      {{end}}
+      {{if eq .Path "/"}}{{template "dashboard" .}}{{else if eq .Path "/subscriptions"}}{{template "subscriptions" .}}{{else if eq .Path "/calendar"}}{{template "calendar" .}}{{else}}{{template "stats" .}}{{end}}
+    </main>
+    {{if or .Panel .Edit}}
+    <dialog aria-labelledby="modal-heading" data-back="{{.Back}}" data-base="{{.Base}}" class="{{if .Edit}}editor{{end}}">
+      <div class="panel-top">
+        {{if ne .Back .Base}}
+        <a class="square" href="{{.Back}}" aria-label="{{t "Back"}}">{{template "icon" "arrow-left"}}</a>
+        {{end}}
+        <h2 id="modal-heading">{{if .Edit}}{{if .Focus.ID}}{{t "Edit subscription"}}{{else}}{{t "Add subscription"}}{{end}}{{else}}{{t .Section}}{{end}}</h2>
+        <a class="square" href="{{.Base}}" aria-label="{{t "Close"}}">{{template "icon" "x"}}</a>
+      </div>
+      <div class="panel-body">
+        {{if .Query.Get "saved"}}
+        <div class="success" role="status">
+          {{template "icon" "circle-check"}}{{t "Saved"}}
+        </div>
+        {{end}}
+        {{if .Edit}}{{template "edit" .}}{{else}}{{template "settings" .}}{{end}}
+      </div>
+    </dialog>
+    {{end}}
+    {{else if eq .Screen "import"}}{{template "import" .}}
+    {{else}}
+    <div class="gate">
+      <section class="box setup">
+        {{template "brand"}}
+        {{if eq .Screen "error"}}
+        <h1>{{.Title}}</h1>
+        <p>{{if eq .Title "401"}}{{t "Check your password and try again."}}{{else if eq .Title "429"}}{{t "Too many attempts. Try again in ten minutes."}}{{else if eq .Title "400"}}{{t "Check your entries, dates and files."}}{{else}}{{t "The request could not be completed."}}{{end}}</p>
+        <button type="button" class="primary" id="back">{{t "Back"}}</button>
+        {{else if eq .Screen "setup"}}
+        <h1>{{t "Set up Subora"}}</h1>
+        <form action="/setup" method="post" class="stack" id="setup">
+          {{template "csrf" .}}{{template "language" .}}{{template "defaults" .}}
+          <fieldset>
+            <legend>{{t "Access"}}</legend>
+            <label class="choice"><input type="radio" name="mode" value="password" checked>
+            {{t "With password"}}</label>
+            <label class="choice"><input type="radio" name="mode" value="open">
+            {{t "Without login"}}</label>
+          </fieldset>
+          <label id="pass">{{t "Password"}}<input type="password" autocomplete="new-password" name="password" minlength="12" maxlength="512" placeholder="{{t "At least 12 characters"}}" required>
+          </label>
+          <p id="risk" class="warning" hidden>{{t "Anyone who can reach Subora will have full access."}}</p>
+          <button class="primary">{{t "Get started"}}{{template "icon" "arrow-right"}}</button>
+        </form>
+        {{else}}
+        <h1>{{t "Sign in"}}</h1>
+        <form action="/login" method="post" class="stack">
+          {{template "csrf" .}}
+          <label>{{t "Password"}}<input name="password" type="password" required autofocus autocomplete="current-password">
+          </label>
+          <label class="choice"><input type="checkbox" name="remember" value="1">
+          {{t "Stay signed in for 30 days"}}</label>
+          <button class="primary">{{t "Sign in"}}{{template "icon" "arrow-right"}}</button>
+        </form>
+        {{end}}
+      </section>
+    </div>
+    {{end}}
+  </body>
+</html>
+{{end}}

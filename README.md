@@ -1,52 +1,92 @@
 # Subora
 
-Single-user, self-hosted subscription manager built with Next.js App Router, TypeScript, Prisma, and PostgreSQL.
+Subora is a self-hosted subscription tracker for one person or a shared household. Track streaming, apps, software and similar services in one workspace. The Go server renders HTML and embeds CSS, JavaScript, icons, translations and database migrations. SQLite and the background scheduler run in the same process.
 
-## Local setup
+## Quick start
 
-1. Copy `.env.example` to `.env` and update `DATABASE_URL`.
-2. Install dependencies:
+Build locally from this checkout.
 
-```bash
-npm install
+```sh
+docker build -t subora:local .
+docker run -d --name subora -p 127.0.0.1:7676:7676 \
+  -v subora-data:/data -e PUID=99 -e PGID=100 subora:local
 ```
 
-3. Generate Prisma client and push the schema:
+Open [Subora](http://127.0.0.1:7676). Complete setup on a trusted network before making the service reachable by anyone else. **The first visitor can finish setup.** Select English or German, a reporting currency, the local time zone and password protection. There is no setup code. With login disabled, anyone with access has full read and write privileges, including exports, settings and restores.
+
+The [Compose file](compose.yaml) targets `ghcr.io/ranitzky/subora:latest`. Once the image has been published, run `docker compose up -d`. This publishes port 7676 on the host. For upgrades use `docker compose pull && docker compose up -d`. GitHub Actions tests pushes and pull requests and builds Linux AMD64 and ARM64 images with version and `latest` tags for `v*` release tags.
+
+The Go version starts with a new database. There is no migration from the old PostgreSQL schema. Keep a separate copy of any old installation. CSV import accepts mapped subscription records.
+
+## Unraid and Docker
+
+Use the [Unraid template](templates/subora.xml) with a dedicated local appdata directory. The template is included for distribution. Publication in Community Applications is a separate step. Map container port 7676 and keep the data path persistent across updates. Avoid sharing the database between instances.
+
+| Setting | Default in Docker | Purpose |
+| --- | --- | --- |
+| `PUID` / `PGID` | `99` / `100` | File owner and group for the application |
+| `TZ` | `Europe/Berlin` in Compose | Container time zone. App dates follow the time zone selected in setup |
+| `SUBORA_ADDR` | `:7676` | Listener. Update the health check if changing the internal port |
+| `SUBORA_DATA` | `/data` | Keep the image default and mount a dedicated volume here |
+| `SUBORA_BACKUPS` | `/data/backups` | Optional separately mounted backup directory writable by the app user |
+| `TRUSTED_PROXIES` | empty | Comma-separated CIDRs of reverse proxies |
+| `SUBORA_LOCAL_TARGETS` | empty | Explicit private notification endpoints as comma-separated host:port pairs |
+
+The entrypoint prepares the dedicated data directory, database, icons and default backup paths, then drops privileges. A container started with an explicit non-root user skips ownership changes. Preconfigure writable mounts in this case. `GET /healthz` reports database availability.
+
+Use HTTPS for remote access. Preserve the Host header. Have the reverse proxy overwrite X-Forwarded-Proto and X-Forwarded-For and trust only the actual proxy addresses. Keep an unprotected instance behind a trusted access boundary. Passwords are hashed with Argon2id. Sessions expire after 12 hours or 30 days when remembered. Use Security to enable or disable login, change the password or revoke sessions. Disabling login requires the current password.
+
+To reset the password locally, pipe one line from a secure prompt into the container. This revokes all sessions. The following example uses Bash.
 
 ```bash
-npm run prisma:generate
-npm run prisma:push
+read -rs -p 'New password (12+ characters) ' password
+printf '%s\n' "$password" | docker exec -i subora /app/entrypoint.sh reset-password
+unset password
 ```
 
-4. Seed default settings, categories, and starter FX rates:
+## Tracking subscriptions
 
-```bash
-npm run seed
-```
+- Add a name, amount, currency, interval and next payment date. Set an optional start date to estimate prior payments. Add a plan, category, payment method label, management link, note or PNG/JPEG icon up to 1 MB and 1024 × 1024 pixels. Never enter payment credentials.
+- Configure daily, weekly, monthly or yearly multiples. A monthly charge anchored on January 31 falls on the last day of February and March 31. Four weeks and one month are distinct.
+- Monthly and yearly averages normalize the interval using 12 months, 52 weeks or 365 days per year. Calendar and monthly totals use scheduled dates. The remaining amount includes today. These are projections without bank reconciliation.
+- Enter the first paid day for a free trial. Subora switches to the paid period on that date unless you record a cancellation. A price change can take effect in the future. In the editor, schedule a return to a previous price by entering the amount and its effective date. Delete incorrect changes under Price history. The initial price must remain in place.
+- Pause, reactivate or archive an entry. Cancel with the provider yourself and record the last day of access. Further payments stop and the subscription moves into the ended filter after that day.
+- Search, filter and sort subscriptions, browse the calendar as a list or grid, and inspect 12 months of costs. Install the web app from a compatible browser over HTTPS or localhost. A connection to Subora is required.
+- Appearance preferences take effect immediately. The dashboard starts empty. No analytics, tracking scripts or external fonts are loaded.
 
-5. Start the app:
+## Optional integrations
 
-```bash
-npm run dev
-```
+All integrations are opt-in. Scheduled jobs run in-process once a minute. Keep the instance running for timely notifications. Configure separate lead times for payments and trials as comma-separated days (e.g. `7,3,1`), `0` for the due date or `off`. Per-subscription overrides take priority. Notifications that became due while offline are caught up while the payment is still upcoming. Successful deliveries are tracked by channel, subscription, due date and lead time.
 
-## Background jobs
+- Configure an ntfy topic URL and optional bearer token, a JSON webhook (fields `title` and `message`), or Pushover user and application keys. Save before testing. Outbound requests use HTTPS and reject redirects. To reach a private ntfy instance, allow its exact hostname and port, for example `SUBORA_LOCAL_TARGETS=ntfy.home:8080`, and use that explicit port in the URL.
+- Enable the read-only iCal feed under Notifications. Treat the URL as a secret. Rotate or disable it to revoke access. Amounts are optional.
+- Optional daily ECB rates use units per euro and are fetched only if subscriptions have foreign currencies. Manual overrides take priority. Missing conversions are excluded from totals and flagged. Previously fetched rates remain available offline.
+- About Subora can check GitHub for a new release. Install updates through Docker or Unraid.
 
-Refresh daily exchange rates:
+## Portability and recovery
 
-```bash
-npm run sync:rates
-```
+Data & backups provides a CSV template, export, mapping preview, duplicate detection and import. Use UTF-8 comma- or semicolon-separated files up to 1 MB and 5,000 rows. Use ISO dates (YYYY-MM-DD) and amounts with at most two decimal places. Import adds valid rows and skips duplicate service/plan pairs. CSV represents current subscription details. Use backups for price history and icons.
 
-Dispatch due reminder events to registered browsers:
+Daily archives are retained for seven days by default. Change retention or configure automatic encryption under Data & backups. Backups also run before schema upgrades. Download a manual archive with an optional separate password. Encryption uses Argon2id and AES-GCM. Unencrypted archives omit integration credentials, webhook URLs and calendar keys. **Protect the data volume**. It contains `subora.db`, `icons/` and, if automatic encryption is configured, the owner-only `.backup-key` file. This contains the salt and derived key for unattended backups. Anyone with that file can decrypt the corresponding archives. The password itself is never persisted. Store a copy of the password securely elsewhere. Keep a recovery copy off the host.
 
-```bash
-npm run reminders:dispatch
-```
+Restoring replaces subscription data, settings and icons, preserves this installation's login policy and password, and invalidates browser sessions. Without an encrypted backup, reconfigure external secrets and calendar subscriptions. Test restores on a separate local instance.
 
-## Tests
+## Development
 
-```bash
-npm test
+Use Go 1.26 or later and a C compiler for the SQLite driver. The local defaults are `127.0.0.1:7676` and `./data`. The only Node dependency is Playwright for browser tests.
+
+```sh
+go run ./cmd/subora
+go vet ./...
+go test -race ./...
+go test ./internal/app -run '^$' -bench BenchmarkPages -benchtime=100x
+npm ci
+npx playwright install chromium webkit
 npm run test:e2e
+docker build -t subora:test .
+sh tests/container.sh subora:test
 ```
+
+The benchmark renders all four screens through the HTTP handler using 1,000 subscriptions with a local SQLite database. It reports p95 processing time without network latency. Target budgets are under 50 ms for typical pages, 40 MB idle memory, 50 MB per image, one second to start and 30 KB JavaScript / 25 KB CSS compressed. Browser tests use isolated temporary databases and Chromium and WebKit across widths from 320 to 1920 pixels.
+
+Selected embedded brand symbols come from [Simple Icons](web/static/icons/LICENSE.md). Interface symbols are from [Lucide](web/static/LICENSE-lucide.txt). Trademarks belong to their respective owners.

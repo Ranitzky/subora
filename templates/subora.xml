@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>subora</Name>
+  <Repository>ghcr.io/ranitzky/subora:latest</Repository>
+  <Registry>https://github.com/Ranitzky/subora/pkgs/container/subora</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Ranitzky/subora/issues</Support>
+  <Project>https://github.com/Ranitzky/subora</Project>
+  <Overview>Track subscriptions, cost trends, trials and upcoming payments. Complete first-run setup on a trusted network before exposing the service.</Overview>
+  <Category>Productivity: Tools:Utilities</Category>
+  <WebUI>http://[IP]:[PORT:7676]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/ranitzky/subora/main/web/static/icon-192.png</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/ranitzky/subora/main/templates/subora.xml</TemplateURL>
+  <Config Name="WebUI" Target="7676" Default="7676" Mode="tcp" Description="Host port" Type="Port" Display="always" Required="true" Mask="false">7676</Config>
+  <Config Name="App Data" Target="/data" Default="/mnt/user/appdata/subora" Mode="rw" Description="Dedicated local persistent directory" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/subora</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Description="Application user ID" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Description="Application group ID" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="Time zone" Target="TZ" Default="Europe/Berlin" Description="Container time zone" Type="Variable" Display="advanced" Required="true" Mask="false">Europe/Berlin</Config>
+</Container>
