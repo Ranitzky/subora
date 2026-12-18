@@ -73,20 +73,8 @@ Restoring replaces subscription data, settings and icons, preserves this install
 
 ## Development
 
-Use Go 1.26 or later and a C compiler for the SQLite driver. The local defaults are `127.0.0.1:7676` and `./data`. The only Node dependency is Playwright for browser tests.
+See [Working on Subora](AGENTS.md) for local setup, development and test commands, and a map of the codebase.
 
-```sh
-go run ./cmd/subora
-go vet ./...
-go test -race ./...
-go test ./internal/app -run '^$' -bench BenchmarkPages -benchtime=100x
-npm ci
-npx playwright install chromium webkit
-npm run test:e2e
-docker build -t subora:test .
-sh tests/container.sh subora:test
-```
-
-The benchmark renders all four screens through the HTTP handler using 1,000 subscriptions with a local SQLite database. It reports p95 processing time without network latency. Target budgets are under 50 ms for typical pages, 40 MB idle memory, 50 MB per image, one second to start and 30 KB JavaScript / 25 KB CSS compressed. Browser tests use isolated temporary databases and Chromium and WebKit across widths from 320 to 1920 pixels.
+The benchmark renders all four screens through the HTTP handler using 1,000 subscriptions with a local SQLite database. It reports p95 processing time without network latency. Target budgets are under 50 ms for typical pages, 40 MB idle memory, 50 MB per image, one second to start and 30 KB JavaScript / 25 KB CSS compressed.
 
 Selected embedded brand symbols come from [Simple Icons](web/static/icons/LICENSE.md). Interface symbols are from [Lucide](web/static/LICENSE-lucide.txt). Trademarks belong to their respective owners.
