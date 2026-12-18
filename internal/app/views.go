@@ -225,6 +225,9 @@ func (v view) Section() string {
 
 func (a *App) screen(w http.ResponseWriter, r *http.Request, stamp string, c Config, screen string, secure bool) error {
 	v := a.newView(r, c, stamp, screen, secure)
+	if screen == "setup" {
+		v.Title = "Set up Subora"
+	}
 	if screen == "app" {
 		if v.Panel != "" && v.Panel != "settings" {
 			v.Back = v.URL("panel", "settings")

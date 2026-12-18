@@ -55,17 +55,40 @@ func requestForm(h http.Handler, method, path string, params url.Values, cookies
 	return w
 }
 
+func TestBrowserLanguage(t *testing.T) {
+	for _, tc := range []struct{ header, want string }{
+		{"de-CH,de;q=0.9,en;q=0.8", "de"},
+		{"en-GB,en;q=0.9,de;q=0.8", "en"},
+		{"fr-CA, de-AT;q=0.8, en;q=0.7", "de"},
+		{"de;q=0.3,en;q=0.9", "en"},
+		{" DE-DE , en", "de"},
+		{"fr-FR,fr;q=0.9", "en"},
+		{"de;q=0", "en"},
+		{"den;q=1,de;q=invalid", "en"},
+		{"", "en"},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Accept-Language", tc.header)
+		if got := browserLanguage(r); got != tc.want {
+			t.Errorf("Accept-Language %q: got %q, want %q", tc.header, got, tc.want)
+		}
+	}
+}
+
 func TestSetupRaceAndAccess(t *testing.T) {
 	a := testApp(t, false)
 	h := a.Handler()
-	w := requestForm(h, "GET", "/", nil, nil)
-	csrf := regexp.MustCompile(`name="csrf" value="([a-f0-9]+)"`).FindStringSubmatch(w.Body.String())[1]
+	w := requestForm(h, "GET", "/?step=password&language=en&theme=dark", nil, nil)
+	stamp := regexp.MustCompile(`name="csrf" value="([a-f0-9]+)"`).FindStringSubmatch(w.Body.String())
+	if w.Code != 200 || len(stamp) != 2 {
+		t.Fatal("setup password form with CSRF token is unavailable", w.Code)
+	}
 	cookies := w.Result().Cookies()
-	form := url.Values{"mode": {"password"}, "language": {"en"}, "zone": {"UTC"}, "currency": {"USD"}, "password": {"example password"}}
+	form := url.Values{"mode": {"password"}, "language": {"en"}, "theme": {"dark"}, "zone": {"UTC"}, "currency": {"USD"}, "password": {"example password"}}
 	if requestForm(h, "POST", "/setup", form, cookies).Code != 403 {
 		t.Fatal("missing CSRF")
 	}
-	form.Set("csrf", csrf)
+	form.Set("csrf", stamp[1])
 	var wg sync.WaitGroup
 	codes := make([]int, 2)
 	for i := range 2 {
@@ -76,6 +99,9 @@ func TestSetupRaceAndAccess(t *testing.T) {
 	slices.Sort(codes)
 	if codes[0] != 303 || codes[1] < 400 {
 		t.Fatal(codes)
+	}
+	if c, _, err := settings(a.db); err != nil || c.Language != "en" || c.Theme != "dark" {
+		t.Fatal("setup preferences were not saved", err)
 	}
 	if requestForm(h, "GET", "/export.csv", nil, nil).Code != 401 || requestForm(h, "POST", "/subscription", form, cookies).Code != 401 {
 		t.Fatal("unprotected data")

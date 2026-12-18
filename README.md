@@ -12,7 +12,7 @@ docker run -d --name subora -p 127.0.0.1:7676:7676 \
   -v subora-data:/data -e PUID=99 -e PGID=100 subora:local
 ```
 
-Open [Subora](http://127.0.0.1:7676). Complete setup on a trusted network before making the service reachable by anyone else. **The first visitor can finish setup.** Select English or German, a reporting currency, the local time zone and password protection. There is no setup code. With login disabled, anyone with access has full read and write privileges, including exports, settings and restores.
+Open [Subora](http://127.0.0.1:7676). Complete setup on a trusted network before making the service reachable by anyone else. **The first visitor can finish setup.** Choose a theme and select English or German. Subora preselects the highest-priority supported language from the browser's preferences and falls back to English. On the next screen, set a password or select **Continue without password** below the form. Subora starts with EUR as its reporting currency and detects the browser's time zone. You can change both in Settings → General. There is no setup code. With login disabled, anyone with access has full read and write privileges, including exports, settings and restores.
 
 The [Compose file](compose.yaml) targets `ghcr.io/ranitzky/subora:latest`. Once the image has been published, run `docker compose up -d`. This publishes port 7676 on the host. For upgrades use `docker compose pull && docker compose up -d`. GitHub Actions tests pushes and pull requests and builds Linux AMD64 and ARM64 images with version and `latest` tags for `v*` release tags.
 
@@ -25,7 +25,7 @@ Use the [Unraid template](templates/subora.xml) with a dedicated local appdata d
 | Setting | Default in Docker | Purpose |
 | --- | --- | --- |
 | `PUID` / `PGID` | `99` / `100` | File owner and group for the application |
-| `TZ` | `Europe/Berlin` in Compose | Container time zone. App dates follow the time zone selected in setup |
+| `TZ` | `Europe/Berlin` in Compose | Container time zone. App dates follow the time zone in Settings → General |
 | `SUBORA_ADDR` | `:7676` | Listener. Update the health check if changing the internal port |
 | `SUBORA_DATA` | `/data` | Keep the image default and mount a dedicated volume here |
 | `SUBORA_BACKUPS` | `/data/backups` | Optional separately mounted backup directory writable by the app user |

@@ -796,8 +796,17 @@ progress::-webkit-progress-value {
   margin-top: 8px;
   min-height: 48px;
 }
-.setup .pair {
-  grid-template-columns: 2fr 3fr;
+.setup #passwordless,
+.setup-back {
+  margin-top: 16px;
+}
+#skip-password {
+  width: fit-content;
+  margin-bottom: 4px;
+  text-decoration: underline;
+}
+.setup-back {
+  width: fit-content;
 }
 .import {
   margin: 3vh auto;
@@ -960,8 +969,7 @@ details[open] summary {
     --space: 12px;
     --pad: 13px;
   }
-  .pair,
-  .setup .pair {
+  .pair {
     grid-template-columns: minmax(0, 1fr);
   }
   .overline {

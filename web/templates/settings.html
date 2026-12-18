@@ -40,12 +40,7 @@
 <form action="/settings" method="post" class="stack" id="display">
   {{template "csrf" .}}<input type="hidden" name="section" value="display">
   {{template "language" .}}
-  <label>{{t "Theme"}}
-  <select name="theme">
-    {{range list "system" "dark" "light"}}<option value="{{.}}" {{if eq $.Theme .}}selected{{end}}>{{t .}}</option>
-    {{end}}
-  </select>
-  </label>
+  {{template "theme" .}}
   <fieldset>
     <legend>{{t "Accent colour"}}</legend>
     <div class="actions">

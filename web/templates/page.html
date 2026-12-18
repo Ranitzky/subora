@@ -28,6 +28,15 @@
 </label>
 {{end}}
 
+{{define "theme"}}
+<label>{{t "Theme"}}
+<select name="theme">
+  {{range list "system" "dark" "light"}}<option value="{{.}}" {{if eq $.Theme .}}selected{{end}}>{{t .}}</option>
+  {{end}}
+</select>
+</label>
+{{end}}
+
 {{define "defaults"}}
 <div class="pair">
   <label>{{t "Currency"}}{{template "currency" .Currency}}</label>
@@ -107,21 +116,7 @@
         <p>{{if eq .Title "401"}}{{t "Check your password and try again."}}{{else if eq .Title "429"}}{{t "Too many attempts. Try again in ten minutes."}}{{else if eq .Title "400"}}{{t "Check your entries, dates and files."}}{{else}}{{t "The request could not be completed."}}{{end}}</p>
         <button type="button" class="primary" id="back">{{t "Back"}}</button>
         {{else if eq .Screen "setup"}}
-        <h1>{{t "Set up Subora"}}</h1>
-        <form action="/setup" method="post" class="stack" id="setup">
-          {{template "csrf" .}}{{template "language" .}}{{template "defaults" .}}
-          <fieldset>
-            <legend>{{t "Access"}}</legend>
-            <label class="choice"><input type="radio" name="mode" value="password" checked>
-            {{t "With password"}}</label>
-            <label class="choice"><input type="radio" name="mode" value="open">
-            {{t "Without login"}}</label>
-          </fieldset>
-          <label id="pass">{{t "Password"}}<input type="password" autocomplete="new-password" name="password" minlength="12" maxlength="512" placeholder="{{t "At least 12 characters"}}" required>
-          </label>
-          <p id="risk" class="warning" hidden>{{t "Anyone who can reach Subora will have full access."}}</p>
-          <button class="primary">{{t "Get started"}}{{template "icon" "arrow-right"}}</button>
-        </form>
+        {{template "setup" .}}
         {{else}}
         <h1>{{t "Sign in"}}</h1>
         <form action="/login" method="post" class="stack">
