@@ -39,9 +39,13 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const field = (page, name) => page.locator('[name="' + name + '"]').first();
 async function setup(page, password) {
   await page.goto("/");
-  if (password) await field(page, "password").fill(password);
-  else await page.getByText("Ohne Anmeldung").click();
-  await button(page, "Einrichtung abschließen").click();
+  await button(page, "Weiter").click();
+  if (password) {
+    await field(page, "password").fill(password);
+    await button(page, "Einrichtung abschließen").click();
+  } else {
+    await page.getByRole("link", { name: "Ohne Passwort fortfahren" }).click();
+  }
   await expect(page.locator("h1")).toHaveText("Übersicht");
 }
 async function add(page, name = "Netflix") {

@@ -1,0 +1,35 @@
+{{define "setup"}}
+{{if eq (.Query.Get "step") "password"}}
+<h1>{{t "Set a password"}}</h1>
+<form action="/setup" method="post" class="stack">
+  {{template "setup-fields" .}}
+  <input type="hidden" name="mode" value="password">
+  <label>{{t "Password"}}<input type="password" autocomplete="new-password" name="password" minlength="12" maxlength="512" placeholder="{{t "At least 12 characters"}}" required>
+  </label>
+  <button class="primary" type="submit">{{t "Get started"}}{{template "icon" "arrow-right"}}</button>
+</form>
+<form action="/setup" method="post" id="passwordless">
+  {{template "setup-fields" .}}
+  <input type="hidden" name="mode" value="open">
+  <a class="link" href="#passwordless" id="skip-password" aria-describedby="passwordless-info">{{t "Continue without password"}}</a>
+  <small id="passwordless-info">{{t "Anyone who can reach Subora will have full access."}}</small>
+</form>
+<a class="link setup-back" href="/?language={{.Language}}&amp;theme={{.Theme}}">{{template "icon" "arrow-left"}}{{t "Back"}}</a>
+{{else}}
+<h1>{{t "Set up Subora"}}</h1>
+<form action="/" method="get" class="stack" id="setup-preferences">
+  <input type="hidden" name="step" value="password">
+  {{template "theme" .}}
+  {{template "language" .}}
+  <button class="primary" type="submit">{{t "Next"}}{{template "icon" "arrow-right"}}</button>
+</form>
+{{end}}
+{{end}}
+
+{{define "setup-fields"}}
+{{template "csrf" .}}
+<input type="hidden" name="language" value="{{.Language}}">
+<input type="hidden" name="theme" value="{{.Theme}}">
+<input type="hidden" name="currency" value="{{.Currency}}">
+<input type="hidden" name="zone" value="{{.Zone}}" data-browser-zone>
+{{end}}

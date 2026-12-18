@@ -1,22 +1,30 @@
 "use strict";
 
 const $ = (selector) => document.querySelector(selector);
-const setup = $("#setup");
 if ($("#zones") && Intl.supportedValuesOf) {
   for (const zone of Intl.supportedValuesOf("timeZone")) $("#zones").append(new Option(zone, zone));
 }
-if (setup) {
-  setup.elements.zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  setup.elements.language.addEventListener("change", (e) => location.replace("/?lang=" + e.target.value));
-  function access() {
-    const open = setup.elements.mode.value === "open";
-    $("#pass").hidden = open;
-    $("#risk").hidden = !open;
-    setup.elements.password.disabled = open;
-  }
-  setup.addEventListener("change", access);
-  access();
+const setupPreferences = $("#setup-preferences");
+if (setupPreferences) {
+  const { theme, language } = setupPreferences.elements;
+  theme.addEventListener("change", () => {
+    document.documentElement.dataset.theme = theme.value;
+    const url = new URL(location.href);
+    url.searchParams.set("theme", theme.value);
+    history.replaceState(null, "", url);
+  });
+  language.addEventListener("change", () => {
+    const preferences = new URLSearchParams({ language: language.value, theme: theme.value });
+    location.replace("/?" + preferences);
+  });
 }
+for (const zone of document.querySelectorAll("[data-browser-zone]")) {
+  zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone || zone.value;
+}
+$("#skip-password")?.addEventListener("click", (event) => {
+  event.preventDefault();
+  $("#passwordless").requestSubmit();
+});
 $("#back")?.addEventListener("click", () => (history.length > 1 ? history.back() : location.assign("/")));
 
 const panel = $("dialog");

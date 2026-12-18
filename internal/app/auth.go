@@ -186,6 +186,9 @@ func (a *App) security(w http.ResponseWriter, r *http.Request, hash string) erro
 	case "/setup":
 		c := defaults(r.PostFormValue("language"))
 		readGeneral(r, &c)
+		if theme := r.PostFormValue("theme"); theme != "" {
+			c.Theme = theme
+		}
 		if !c.valid() {
 			return errInput
 		}

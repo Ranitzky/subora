@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/ranitzky/subora/web"
@@ -134,10 +135,30 @@ func localPage(s string) bool {
 }
 
 func browserLanguage(r *http.Request) string {
-	if strings.HasPrefix(strings.ToLower(r.Header.Get("Accept-Language")), "de") {
-		return "de"
+	selected, best := "en", 0.0
+	for preference := range strings.SplitSeq(strings.Join(r.Header.Values("Accept-Language"), ","), ",") {
+		tag, weight, weighted := strings.Cut(preference, ";")
+		lang, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(tag)), "-")
+		if lang != "de" && lang != "en" {
+			continue
+		}
+		quality := 1.0
+		if weighted {
+			key, value, ok := strings.Cut(weight, "=")
+			if !ok || !strings.EqualFold(strings.TrimSpace(key), "q") {
+				continue
+			}
+			var err error
+			quality, err = strconv.ParseFloat(strings.TrimSpace(value), 64)
+			if err != nil || quality > 1 {
+				continue
+			}
+		}
+		if quality > best {
+			selected, best = lang, quality
+		}
 	}
-	return "en"
+	return selected
 }
 
 func (a *App) route(w http.ResponseWriter, r *http.Request, stamp string) error {
@@ -148,11 +169,19 @@ func (a *App) route(w http.ResponseWriter, r *http.Request, stamp string) error 
 		return err
 	}
 	if setup {
-		lang := browserLanguage(r)
-		if l := r.URL.Query().Get("lang"); l == "en" || l == "de" {
-			lang = l
+		q := r.URL.Query()
+		lang := q.Get("language")
+		if lang == "" {
+			lang = q.Get("lang")
+		}
+		if lang != "en" && lang != "de" {
+			lang = browserLanguage(r)
 		}
 		c = defaults(lang)
+		switch theme := q.Get("theme"); theme {
+		case "light", "dark", "system":
+			c.Theme = theme
+		}
 	}
 	if strings.HasPrefix(path, "/feed/") {
 		if r.Method != "GET" || c.Feed == "" || !hmac.Equal([]byte(path), []byte("/feed/"+c.Feed+".ics")) {
