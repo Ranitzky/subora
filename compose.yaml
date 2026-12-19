@@ -3,6 +3,9 @@ services:
     image: ghcr.io/ranitzky/subora:latest
     container_name: subora
     restart: unless-stopped
+    labels:
+      net.unraid.docker.webui: "http://[IP]:[PORT:7676]/"
+      net.unraid.docker.icon: "https://raw.githubusercontent.com/ranitzky/subora/main/web/static/icon-192.png"
     ports:
       - "7676:7676"
     volumes:

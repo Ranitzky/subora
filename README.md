@@ -14,13 +14,15 @@ docker run -d --name subora -p 127.0.0.1:7676:7676 \
 
 Open [Subora](http://127.0.0.1:7676). Complete setup on a trusted network before making the service reachable by anyone else. **The first visitor can finish setup.** Choose a theme and select English or German. Subora preselects the highest-priority supported language from the browser's preferences and falls back to English. On the next screen, set a password or select **Continue without password** below the form. Subora starts with EUR as its reporting currency and detects the browser's time zone. You can change both in Settings → General. There is no setup code. With login disabled, anyone with access has full read and write privileges, including exports, settings and restores.
 
-The [Compose file](compose.yaml) targets `ghcr.io/ranitzky/subora:latest`. Once the image has been published, run `docker compose up -d`. This publishes port 7676 on the host. For upgrades use `docker compose pull && docker compose up -d`. GitHub Actions tests pushes and pull requests and builds Linux AMD64 and ARM64 images with version and `latest` tags for `v*` release tags.
+The [Compose file](compose.yaml) uses the published image `ghcr.io/ranitzky/subora:latest`. Run `docker compose up -d` to publish port 7676 on the host. For upgrades use `docker compose pull && docker compose up -d`. GitHub Actions tests pushes and pull requests and builds Linux AMD64 and ARM64 images with version and `latest` tags for `v*` release tags.
 
 The Go version starts with a new database. There is no migration from the old PostgreSQL schema. Keep a separate copy of any old installation. CSV import accepts mapped subscription records.
 
 ## Unraid and Docker
 
-Use the [Unraid template](templates/subora.xml) with a dedicated local appdata directory. The template is included for distribution. Publication in Community Applications is a separate step. Map container port 7676 and keep the data path persistent across updates. Avoid sharing the database between instances.
+In Unraid Compose Manager, add a stack under **Docker → Compose**, paste the [Compose file](compose.yaml), and use `/mnt/user/appdata/subora:/data` for the volume on a fresh install. This keeps the database in appdata when the stack configuration lives on the Unraid boot drive. For an existing installation, keep its existing data mount when applying a Compose update. Select **Compose Up**, then open **WebUI** from the container menu or visit `http://<unraid-ip>:7676`. The Compose labels supply the WebUI link and icon. A stack installed manually appears under **Docker**. The **Apps** tab lists packages from the Community Applications catalog.
+
+The [Unraid template](templates/subora.xml) is also included for manual installation. Map container port 7676 and keep the data path persistent across updates. Avoid sharing the database between instances.
 
 | Setting | Default in Docker | Purpose |
 | --- | --- | --- |
@@ -34,7 +36,7 @@ Use the [Unraid template](templates/subora.xml) with a dedicated local appdata d
 
 The entrypoint prepares the dedicated data directory, database, icons and default backup paths, then drops privileges. A container started with an explicit non-root user skips ownership changes. Preconfigure writable mounts in this case. `GET /healthz` reports database availability.
 
-Use HTTPS for remote access. Preserve the Host header. Have the reverse proxy overwrite X-Forwarded-Proto and X-Forwarded-For and trust only the actual proxy addresses. Keep an unprotected instance behind a trusted access boundary. Passwords are hashed with Argon2id. Sessions expire after 12 hours or 30 days when remembered. Use Security to enable or disable login, change the password or revoke sessions. Disabling login requires the current password.
+Direct HTTP access is supported on a trusted LAN. Use HTTPS for remote access. If using a reverse proxy, preserve the original Host header, including any non-default port. Have the reverse proxy overwrite X-Forwarded-Proto and X-Forwarded-For and trust only the actual proxy addresses. Keep an unprotected instance behind a trusted access boundary. Passwords are hashed with Argon2id. Sessions expire after 12 hours or 30 days when remembered. Use Security to enable or disable login, change the password or revoke sessions. Disabling login requires the current password.
 
 To reset the password locally, pipe one line from a secure prompt into the container. This revokes all sessions. The following example uses Bash.
 
