@@ -282,18 +282,169 @@ func (a *App) renderError(w http.ResponseWriter, r *http.Request, code int) {
 	a.render(w, v)
 }
 
-var brands = map[string]string{"netflix": "https://www.netflix.com/youraccount", "spotify": "https://www.spotify.com/account/", "youtube": "https://www.youtube.com/paid_memberships", "apple": "https://account.apple.com/", "google": "https://play.google.com/store/account/subscriptions", "github": "https://github.com/settings/billing", "figma": "", "dropbox": "", "notion": "", "discord": "", "twitch": "", "patreon": "", "icloud": "", "wise": "", "visa": "", "paypal": "", "stripe": ""}
+var brands = map[string]string{
+	// Streaming, Music, Media & Gaming
+	"netflix":      "https://www.netflix.com/youraccount",
+	"spotify":      "https://www.spotify.com/account/",
+	"youtube":      "https://www.youtube.com/paid_memberships",
+	"youtubemusic": "https://www.youtube.com/paid_memberships",
+	"apple":        "https://account.apple.com/",
+	"applemusic":   "https://account.apple.com/",
+	"appletv":      "https://account.apple.com/",
+	"paramount":    "",
+	"hbo":          "",
+	"crunchyroll":  "",
+	"dazn":         "",
+	"sky":          "",
+	"rtl":          "",
+	"mubi":         "",
+	"audible":      "",
+	"deezer":       "",
+	"tidal":        "",
+	"soundcloud":   "",
+	"pocketcasts":  "",
+	"plex":         "",
+	"jellyfin":     "",
+	"twitch":       "",
+	"patreon":      "",
+	"kofi":         "",
+	"playstation":  "",
+	"steam":        "",
+	"epicgames":    "",
+	"ubisoft":      "",
+	"chess":        "",
+	// AI, Dev & Hosting
+	"claude":       "",
+	"gemini":       "",
+	"perplexity":   "",
+	"cursor":       "",
+	"elevenlabs":   "",
+	"github":       "https://github.com/settings/billing",
+	"gitlab":       "",
+	"jetbrains":    "",
+	"vercel":       "",
+	"cloudflare":   "",
+	"hetzner":      "",
+	"digitalocean": "",
+	"supabase":     "",
+	"ionos":        "",
+	"namecheap":    "",
+	// Productivity, Cloud, Work & Design
+	"google":      "https://play.google.com/store/account/subscriptions",
+	"googledrive": "https://play.google.com/store/account/subscriptions",
+	"icloud":      "https://account.apple.com/",
+	"dropbox":     "",
+	"nextcloud":   "",
+	"mega":        "",
+	"backblaze":   "",
+	"figma":       "",
+	"notion":      "",
+	"obsidian":    "",
+	"todoist":     "",
+	"evernote":    "",
+	"trello":      "",
+	"linear":      "",
+	"jira":        "",
+	"miro":        "",
+	"zoom":        "",
+	"discord":     "",
+	"raycast":     "",
+	"grammarly":   "",
+	"deepl":       "",
+	"shopify":     "",
+	"wordpress":   "",
+	"webflow":     "",
+	"framer":      "",
+	// Security, VPN, Email & Self-Hosting
+	"onepassword":   "",
+	"bitwarden":     "",
+	"dashlane":      "",
+	"proton":        "",
+	"nordvpn":       "",
+	"surfshark":     "",
+	"mullvad":       "",
+	"expressvpn":    "",
+	"adguard":       "",
+	"tailscale":     "",
+	"tuta":          "",
+	"homeassistant": "",
+	"unraid":        "",
+	// Learning, Fitness, News, Food & Mobility
+	"duolingo":     "",
+	"strava":       "",
+	"peloton":      "",
+	"headspace":    "",
+	"komoot":       "",
+	"hellofresh":   "",
+	"uber":         "",
+	"deutschebahn": "",
+	"medium":       "",
+	"substack":     "",
+	"kagi":         "",
+	// Telecom, Finance & Social
+	"telekom":    "",
+	"vodafone":   "",
+	"o2":         "",
+	"paypal":     "",
+	"stripe":     "",
+	"visa":       "",
+	"mastercard": "",
+	"amex":       "",
+	"wise":       "",
+	"revolut":    "",
+	"n26":        "",
+	"klarna":     "",
+	"reddit":     "",
+	"telegram":   "",
+	"whatsapp":   "",
+}
+
+var brandAliases = map[string]string{
+	"1password":       "onepassword",
+	"americanexpress": "amex",
+	"anthropic":       "claude",
+	"bahn":            "deutschebahn",
+	"bahncard":        "deutschebahn",
+	"chessdotcom":     "chess",
+	"deutschetelekom": "telekom",
+	"googlegemini":    "gemini",
+	"hbomax":          "hbo",
+	"magentatv":       "telekom",
+	"paramountplus":   "paramount",
+	"psn":             "playstation",
+	"psplus":          "playstation",
+	"tutanota":        "tuta",
+}
+
+func matchBrand(name string) (string, string) {
+	tokens := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	lookup := func(key string) (string, string, bool) {
+		if alias, ok := brandAliases[key]; ok {
+			key = alias
+		}
+		link, ok := brands[key]
+		return key, link, ok
+	}
+	for i := 0; i+1 < len(tokens); i++ {
+		if key, link, ok := lookup(tokens[i] + tokens[i+1]); ok {
+			return key, link
+		}
+	}
+	for _, token := range tokens {
+		if key, link, ok := lookup(token); ok {
+			return key, link
+		}
+	}
+	return "", ""
+}
 
 func entry(s billing.Subscription, today billing.Day) item {
 	v := item{Subscription: s, Next: s.Next(today), Status: s.Status(today), Manage: s.Link, Current: s.PriceAt(today), Regular: s.RegularPriceAt(today)}
 	v.Due = s.PriceAt(max(today, v.Next))
-	for _, key := range strings.FieldsFunc(strings.ToLower(s.Name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }) {
-		if link, ok := brands[key]; ok {
-			v.Logo = key
-			if v.Manage == "" {
-				v.Manage = link
-			}
-			break
+	if logo, link := matchBrand(s.Name); logo != "" {
+		v.Logo = logo
+		if v.Manage == "" {
+			v.Manage = link
 		}
 	}
 	chars := []rune(strings.ToUpper(s.Name))

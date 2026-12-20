@@ -6,7 +6,7 @@
   <label>{{t "Service"}}<input name="name" list="services" required value="{{.Name}}" maxlength="100" placeholder="Netflix, Spotify, …" autocomplete="off" autofocus>
   </label>
   <datalist id="services">
-    {{range list "Netflix" "Spotify" "Apple Music" "Apple TV+" "YouTube Premium" "Google One" "GitHub" "Discord Nitro" "Dropbox" "Figma" "Notion" "iCloud+" "Patreon" "Twitch" "Amazon Prime" "Disney+"}}<option value="{{.}}"></option>
+    {{range list "Netflix" "Spotify" "Apple Music" "Apple TV+" "YouTube Premium" "YouTube Music" "Google One" "iCloud+" "Amazon Prime" "Disney+" "Paramount+" "DAZN" "RTL+" "Sky" "Crunchyroll" "Audible" "Claude" "GitHub" "Discord Nitro" "Dropbox" "Figma" "Notion" "Obsidian" "1Password" "Bitwarden" "Proton" "NordVPN" "Hetzner" "PlayStation Plus" "Duolingo" "Strava" "Deutsche Bahn" "Telekom" "Patreon" "Twitch"}}<option value="{{.}}"></option>
     {{end}}
   </datalist>
   <div class="pair">

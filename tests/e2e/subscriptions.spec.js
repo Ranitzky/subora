@@ -75,6 +75,7 @@ test("future price change, return to current price and correction", async ({ pag
   await field(page, "amount").fill("12,99");
   await expect(field(page, "effective")).toBeVisible();
   await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
   await row.click();
   await history.locator("summary").click();
   await expect(changes).toHaveCount(2);
@@ -147,6 +148,7 @@ test("one-time discounted trial bills once and converts on regular start date", 
   await field(page, "trial_every").fill("3");
   await expect(field(page, "trial_end")).toHaveValue(regularStart);
   await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
 
   await page.goto("/");
   await expect(page.locator(".hero .total")).toContainText("0,33");

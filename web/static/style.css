@@ -556,42 +556,159 @@ dialog {
   height: 59%;
   filter: brightness(0) invert(1);
 }
-.netflix {
+.netflix,
+.rtl,
+.hetzner,
+.mega,
+.backblaze,
+.deutschebahn,
+.vodafone,
+.mastercard {
   background: #d51929;
 }
-.spotify {
-  background: #169950;
+.applemusic {
+  background: #e1223b;
 }
-.youtube {
+.youtube,
+.youtubemusic {
   background: #f22;
 }
-.apple,
-.notion {
-  background: #252729;
+.todoist,
+.pocketcasts,
+.expressvpn,
+.raycast,
+.namecheap {
+  background: #d93b2b;
 }
-.discord {
-  background: #5865f2;
+.patreon,
+.gitlab,
+.strava,
+.reddit,
+.kofi,
+.unraid,
+.substack,
+.soundcloud {
+  background: #e04f26;
 }
-.github,
-.figma {
-  background: #363949;
+.crunchyroll,
+.cloudflare,
+.headspace,
+.audible {
+  background: #d96b14;
+}
+.claude {
+  background: #c96442;
+}
+.plex,
+.kagi {
+  background: #b87a00;
+}
+.spotify,
+.evernote,
+.whatsapp,
+.supabase {
+  background: #169950;
+}
+.duolingo,
+.adguard,
+.shopify,
+.komoot,
+.hellofresh,
+.chess {
+  background: #4f8f29;
+}
+.grammarly,
+.n26,
+.surfshark,
+.perplexity {
+  background: #14857c;
+}
+.jellyfin,
+.nextcloud,
+.homeassistant,
+.telegram,
+.wordpress {
+  background: #0d7fb8;
 }
 .google,
+.googledrive,
 .dropbox,
 .icloud,
-.visa {
-  background: #3178e1;
+.visa,
+.amex,
+.nordvpn,
+.digitalocean,
+.sky,
+.playstation {
+  background: #1f70d6;
 }
-.twitch,
-.stripe {
-  background: #8051e1;
-}
-.patreon {
-  background: #ed624c;
+.paramount,
+.zoom,
+.webflow,
+.framer,
+.o2,
+.onepassword,
+.bitwarden {
+  background: #145fe4;
 }
 .paypal,
-.wise {
+.wise,
+.trello,
+.jira,
+.ionos,
+.mullvad {
   background: #004c98;
+}
+.deepl,
+.dashlane,
+.miro {
+  background: #153454;
+}
+.discord,
+.linear {
+  background: #5865f2;
+}
+.twitch,
+.stripe,
+.proton,
+.obsidian,
+.deezer,
+.gemini {
+  background: #7848e0;
+}
+.telekom {
+  background: #e20074;
+}
+.klarna {
+  background: #b84068;
+}
+.tuta {
+  background: #850122;
+}
+.github,
+.figma,
+.epicgames {
+  background: #363949;
+}
+.apple,
+.appletv,
+.notion,
+.hbo,
+.dazn,
+.mubi,
+.tidal,
+.steam,
+.ubisoft,
+.cursor,
+.elevenlabs,
+.jetbrains,
+.vercel,
+.tailscale,
+.peloton,
+.uber,
+.medium,
+.revolut {
+  background: #252729;
 }
 .badge {
   color: var(--a);
