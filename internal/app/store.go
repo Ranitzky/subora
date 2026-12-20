@@ -38,7 +38,7 @@ func defaults(lang string) Config {
 		Theme: "system", Accent: "mint",
 		Due: "3", Trials: "3", Clock: "09:00", Retention: 7,
 		Categories: []string{"Streaming", "Music", "Software", "Cloud", "Gaming", "News", "Other"},
-		Methods:    []string{"PayPal", "Credit card", "Direct debit", "Apple App Store", "Google Play"},
+		Methods:    []string{"PayPal", "Credit card", "Direct debit", "Apple App Store", "Google Play", "Prepaid"},
 		Rates:      billing.Rates{"EUR": 1e8}, Manual: billing.Rates{},
 	}
 	if lang == "de" {
