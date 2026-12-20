@@ -126,3 +126,96 @@ func TestCorrectPriceSchedule(t *testing.T) {
 		t.Fatal(s.Prices)
 	}
 }
+
+func TestAddPeriodAndPaidTrials(t *testing.T) {
+	if got := Day("2026-12-31").AddPeriod(2, "month"); got != "2027-02-28" {
+		t.Fatalf("got %s", got)
+	}
+	if got := Day("2024-02-29").AddPeriod(1, "year"); got != "2025-02-28" {
+		t.Fatalf("got %s", got)
+	}
+	if got := Day("2026-12-20").AddPeriod(2, "week"); got != "2027-01-03" {
+		t.Fatalf("got %s", got)
+	}
+
+	// Recurring paid trial: 0.99/month for 3 months, then 4.99/month.
+	rec := Subscription{
+		Name: "Audible", Since: "2026-01-31", Created: "2026-01-31",
+		Anchor: "2026-01-31", First: "2026-01-31", Every: 1, Unit: "month", Currency: "EUR",
+		Trial: "2026-04-30", TrialCents: 99,
+		Prices: []Price{{"2026-01-31", 499}},
+	}
+	if !rec.Valid() || !rec.InPaidTrial("2026-02-15") || rec.InPaidTrial("2026-04-30") {
+		t.Fatal(rec)
+	}
+	if rec.Status("2026-04-29") != "trial" || rec.Status("2026-04-30") != "active" {
+		t.Fatal(rec.Status("2026-04-29"), rec.Status("2026-04-30"))
+	}
+	if rec.Next("2026-02-01") != "2026-02-28" || rec.PriceAt("2026-02-28") != 99 || rec.RegularPriceAt("2026-02-28") != 499 {
+		t.Fatal(rec.Next("2026-02-01"), rec.PriceAt("2026-02-28"), rec.RegularPriceAt("2026-02-28"))
+	}
+	var gotDays []Day
+	var gotPrices []int64
+	rec.Occurrences("2026-01-01", "2026-06-01", func(d Day, n int64) bool {
+		gotDays = append(gotDays, d)
+		gotPrices = append(gotPrices, n)
+		return true
+	})
+	if !slices.Equal(gotDays, []Day{"2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31"}) ||
+		!slices.Equal(gotPrices, []int64{99, 99, 99, 499, 499}) {
+		t.Fatal(gotDays, gotPrices)
+	}
+	if rec.CurrentAverage("2026-02-15", 99, false) != 99 || rec.CurrentAverage("2026-05-01", 499, false) != 499 {
+		t.Fatal("recurring trial average")
+	}
+
+	// Cancelling before regular price preserves trial payments and stops renewal.
+	cancelled := rec
+	cancelled.Stop("2026-04-01", "2026-04-29")
+	gotPrices = nil
+	cancelled.Occurrences("2026-01-01", "2026-06-01", func(_ Day, n int64) bool { gotPrices = append(gotPrices, n); return true })
+	if !slices.Equal(gotPrices, []int64{99, 99, 99}) || cancelled.Next("2026-04-01") != "" || cancelled.InPaidTrial("2026-04-01") {
+		t.Fatal(gotPrices, cancelled.Next("2026-04-01"))
+	}
+
+	// One-time paid trial: 0.99 once for 3 months, then 4.99/month.
+	once := Subscription{
+		Name: "Spotify", Since: "2026-01-15", Created: "2026-01-15",
+		Anchor: "2026-04-15", First: "2026-04-15", Every: 1, Unit: "month", Currency: "EUR",
+		Trial: "2026-04-15", TrialCents: 99, TrialOnce: true,
+		Prices: []Price{{"2026-01-15", 499}},
+	}
+	if !once.Valid() || once.Next("2026-01-15") != "2026-01-15" || once.Next("2026-01-16") != "2026-04-15" {
+		t.Fatal(once)
+	}
+	gotDays, gotPrices = nil, nil
+	once.Occurrences("2026-01-01", "2026-06-01", func(d Day, n int64) bool {
+		gotDays = append(gotDays, d)
+		gotPrices = append(gotPrices, n)
+		return true
+	})
+	if !slices.Equal(gotDays, []Day{"2026-01-15", "2026-04-15", "2026-05-15"}) ||
+		!slices.Equal(gotPrices, []int64{99, 499, 499}) {
+		t.Fatal(gotDays, gotPrices)
+	}
+	if once.CurrentAverage("2026-02-01", 99, false) != 33 || once.CurrentAverage("2026-02-01", 99, true) != 396 {
+		t.Fatal(once.CurrentAverage("2026-02-01", 99, false), once.CurrentAverage("2026-02-01", 99, true))
+	}
+
+	// Validation rejects inconsistent trial fields.
+	bad := sample()
+	bad.TrialCents = 99
+	if bad.Valid() {
+		t.Fatal("accepted trial price without trial date")
+	}
+	bad.Trial = bad.Since
+	if bad.Valid() {
+		t.Fatal("accepted paid trial ending on start date")
+	}
+	bad.Trial = "2024-01-01"
+	bad.TrialCents = 0
+	bad.TrialOnce = true
+	if bad.Valid() {
+		t.Fatal("accepted one-time flag on free trial")
+	}
+}

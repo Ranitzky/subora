@@ -68,12 +68,84 @@ if (panel) {
   const edit = $("#edit");
   if (edit) {
     const f = edit.elements;
-    function fields() {
+    const parseAmount = (v) => {
+      const s = v.trim().replace(",", ".");
+      return /^\d+(\.\d{1,2})?$/.test(s) ? Math.round(parseFloat(s) * 100) : 0;
+    };
+    const addPeriod = (iso, count, unit) => {
+      const [y, m, d] = iso.split("-").map(Number);
+      if (!y || !m || !d || count < 1) return "";
+      let dt;
+      if (unit === "day") dt = new Date(Date.UTC(y, m - 1, d + count));
+      else if (unit === "week") dt = new Date(Date.UTC(y, m - 1, d + count * 7));
+      else {
+        const months = unit === "year" ? count * 12 : count;
+        const last = new Date(Date.UTC(y, m - 1 + months + 1, 0));
+        dt = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d, last.getUTCDate())));
+      }
+      return dt.toISOString().slice(0, 10);
+    };
+    const cycleUnit = () => (f.cycle.value === "custom" ? f.unit.value : f.cycle.value.split("-")[1]);
+    let customTrialUnit = !!f.trial_end?.value;
+    function syncTrialEnd() {
+      if (!f.trial_every || !f.trial_end) return;
+      const n = Number(f.trial_every.value);
+      if (Number.isInteger(n) && n >= 1 && n <= 365 && f.anchor.value) {
+        f.trial_end.value = addPeriod(f.anchor.value, n, f.trial_unit.value);
+      }
+    }
+    function fields(e) {
       $("#custom").hidden = f.cycle.value !== "custom";
-      $("#due-label").hidden = !!f.trial?.checked;
-      $("#trial-label").hidden = !f.trial?.checked;
+      if (!f.trial) return;
+      const target = e?.target;
+      if (target === f.trial_unit) customTrialUnit = true;
+      if ((target === f.cycle || target === f.unit) && !customTrialUnit && f.trial_unit) {
+        f.trial_unit.value = cycleUnit();
+      }
+      if (target === f.trial_end && f.trial_every) {
+        f.trial_every.value = "";
+      }
+      if (
+        target === f.trial_every ||
+        target === f.trial_unit ||
+        target === f.anchor ||
+        target === f.cycle ||
+        target === f.unit
+      ) {
+        syncTrialEnd();
+      }
+      const on = f.trial.checked;
+      const paid = on && parseAmount(f.trial_amount.value) > 0;
+      const free = on && !paid;
+      $("#price-label").hidden = on;
+      $("#regular-price-label").hidden = !on;
+      if ($("#effective-wrap")) $("#effective-wrap").hidden = on;
+      $("#due-label").hidden = free;
+      $("#trial-label").hidden = !free;
+      $("#trial-fields").hidden = !on;
+      $("#trial-mode-wrap").hidden = !paid;
+      $("#trial-free-hint").hidden = paid;
+      $("#trial-paid").hidden = !paid;
+      f.trial_amount.disabled = !on;
+      f.trial_mode.disabled = !paid;
+      f.trial_every.disabled = !paid;
+      f.trial_unit.disabled = !paid;
+      f.trial_end.disabled = !paid;
+      f.trial_end.required = paid;
+      if (paid) {
+        if (f.trial_mode.value === "once" && f.id.value && f.since?.value) {
+          f.trial_end.min = addPeriod(f.since.value, 1, "day");
+        } else if (!f.id.value && !f.since?.value && f.anchor.value) {
+          f.trial_end.min = addPeriod(f.anchor.value, 1, "day");
+        } else {
+          f.trial_end.min = f.anchor.value;
+        }
+      } else {
+        f.trial_end.removeAttribute("min");
+      }
     }
     edit.addEventListener("input", fields);
+    edit.addEventListener("change", fields);
     fields();
   }
   $("#display")?.addEventListener("change", (e) => {

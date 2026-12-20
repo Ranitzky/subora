@@ -23,10 +23,10 @@ import (
 type option struct{ Key, Text, Icon string }
 type item struct {
 	billing.Subscription
-	Status, Logo, Initial, Manage string
-	Next                          billing.Day
-	Due, Average, Current         int64
-	Missing                       bool
+	Status, Logo, Initial, Manage  string
+	Next                           billing.Day
+	Due, Average, Current, Regular int64
+	Missing                        bool
 }
 
 type group struct {
@@ -56,7 +56,7 @@ type view struct {
 	Total, Remaining, Expected, Maximum                                             int64
 	Categories, Payments, Trend                                                     []group
 	Missing                                                                         []string
-	Active, Count, Matches                                                          int
+	Active, PaidTrials, Paying, Count, Matches                                      int
 	Estimated                                                                       bool
 	Alerts                                                                          []notice
 	Month, Prev, Next, MonthTitle                                                   string
@@ -285,7 +285,7 @@ func (a *App) renderError(w http.ResponseWriter, r *http.Request, code int) {
 var brands = map[string]string{"netflix": "https://www.netflix.com/youraccount", "spotify": "https://www.spotify.com/account/", "youtube": "https://www.youtube.com/paid_memberships", "apple": "https://account.apple.com/", "google": "https://play.google.com/store/account/subscriptions", "github": "https://github.com/settings/billing", "figma": "", "dropbox": "", "notion": "", "discord": "", "twitch": "", "patreon": "", "icloud": "", "wise": "", "visa": "", "paypal": "", "stripe": ""}
 
 func entry(s billing.Subscription, today billing.Day) item {
-	v := item{Subscription: s, Next: s.Next(today), Status: s.Status(today), Manage: s.Link, Current: s.PriceAt(today)}
+	v := item{Subscription: s, Next: s.Next(today), Status: s.Status(today), Manage: s.Link, Current: s.PriceAt(today), Regular: s.RegularPriceAt(today)}
 	v.Due = s.PriceAt(max(today, v.Next))
 	for _, key := range strings.FieldsFunc(strings.ToLower(s.Name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }) {
 		if link, ok := brands[key]; ok {
@@ -352,10 +352,15 @@ func (v *view) populate(subs []billing.Subscription) error {
 			v.Missing = append(v.Missing, s.Currency)
 		}
 		if ok {
-			row.Average = s.Average(converted, v.Year)
+			row.Average = s.CurrentAverage(today, converted, v.Year)
 		}
-		if row.Status == "active" && s.Since <= today {
-			v.Active++
+		if (row.Status == "active" || s.InPaidTrial(today)) && s.Since <= today {
+			if row.Status == "active" {
+				v.Active++
+			} else {
+				v.PaidTrials++
+			}
+			v.Paying++
 			if ok {
 				v.Total += row.Average
 				categories[s.Category] += row.Average

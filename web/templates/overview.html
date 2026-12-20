@@ -47,7 +47,16 @@
       </div>
     </div>
     <strong class="total">{{money .Total .Currency}}</strong>
+    {{if and .PaidTrials (not .Active)}}
+    <a class="subtle" href="/subscriptions?status=trial">{{template "icon" "layers"}}{{.PaidTrials}} {{if eq .PaidTrials 1}}{{t "trial subscription"}}{{else}}{{t "trial subscriptions"}}{{end}} {{template "icon" "chevron-right"}}</a>
+    {{else if .PaidTrials}}
+    <div class="actions">
+      <a class="subtle" href="/subscriptions?status=active">{{template "icon" "layers"}}{{.Active}} {{if eq .Active 1}}{{t "active subscription"}}{{else}}{{t "active subscriptions"}}{{end}} {{template "icon" "chevron-right"}}</a>
+      <a class="subtle" href="/subscriptions?status=trial">{{.PaidTrials}} {{if eq .PaidTrials 1}}{{t "trial subscription"}}{{else}}{{t "trial subscriptions"}}{{end}} {{template "icon" "chevron-right"}}</a>
+    </div>
+    {{else}}
     <a class="subtle" href="/subscriptions?status=active">{{template "icon" "layers"}}{{.Active}} {{if eq .Active 1}}{{t "active subscription"}}{{else}}{{t "active subscriptions"}}{{end}} {{template "icon" "chevron-right"}}</a>
+    {{end}}
   </section>
   <section class="box">
     <div class="bar">
@@ -95,7 +104,7 @@
         {{end}}
       </svg>
       <div>
-        <b>{{.Active}}</b><small>{{if eq .Active 1}}{{t "Subscription"}}{{else}}{{t "Subscriptions"}}{{end}}</small>
+        <b>{{.Paying}}</b><small>{{if eq .Paying 1}}{{t "Subscription"}}{{else}}{{t "Subscriptions"}}{{end}}</small>
       </div>
     </div>
     {{template "legend" .}}{{else}}

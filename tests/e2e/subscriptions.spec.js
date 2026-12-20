@@ -79,3 +79,84 @@ test("future price change, return to current price and correction", async ({ pag
   await history.locator("summary").click();
   await expect(changes).toHaveCount(2);
 });
+
+test("discounted recurring trial switches to regular price after trial duration", async ({ page }) => {
+  await setup(page);
+  await page.goto("/subscriptions?edit=new");
+  const anchor = await field(page, "anchor").inputValue();
+  const [y, m, d] = anchor.split("-").map(Number);
+  const addMonths = (n) => {
+    const last = new Date(Date.UTC(y, m - 1 + n + 1, 0));
+    return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d, last.getUTCDate())))
+      .toISOString()
+      .slice(0, 10);
+  };
+  const regularStart = addMonths(3);
+
+  await field(page, "name").fill("Audible");
+  await field(page, "amount").fill("4,99");
+  await field(page, "trial").check();
+  await field(page, "trial_amount").fill("0,99");
+  await field(page, "trial_every").fill("3");
+  await expect(field(page, "trial_end")).toHaveValue(regularStart);
+  await button(page, "Speichern").click();
+
+  await expect(page.locator(".badge")).toHaveText("Testphase");
+  await expect(page.locator(".row")).toContainText("0,99");
+
+  await page.goto("/");
+  await expect(page.locator(".hero .total")).toContainText("0,99");
+  await expect(page.locator(".hero .subtle")).toContainText("1 Abo in Testphase");
+
+  await page.goto("/calendar?month=" + addMonths(1).slice(0, 7));
+  await expect(page.locator(".day a")).toContainText("0,99");
+  await page.goto("/calendar?month=" + addMonths(2).slice(0, 7));
+  await expect(page.locator(".day a")).toContainText("0,99");
+  await page.goto("/calendar?month=" + regularStart.slice(0, 7));
+  await expect(page.locator(".day a")).toContainText("4,99");
+
+  await page.goto("/subscriptions");
+  await page.locator(".row").click();
+  await expect(field(page, "amount")).toHaveValue("4,99");
+  await expect(field(page, "trial_amount")).toHaveValue("0,99");
+  await expect(field(page, "trial_end")).toHaveValue(regularStart);
+  await page.locator("#price-history summary").click();
+  await expect(page.locator("#price-history .bar")).toHaveCount(2);
+  await expect(page.locator("#price-history .bar").first()).toContainText("0,99");
+  await expect(page.locator("#price-history .bar").last()).toContainText("4,99");
+});
+
+test("one-time discounted trial bills once and converts on regular start date", async ({ page }) => {
+  await setup(page);
+  await page.goto("/subscriptions?edit=new");
+  const anchor = await field(page, "anchor").inputValue();
+  const [y, m, d] = anchor.split("-").map(Number);
+  const addMonths = (n) => {
+    const last = new Date(Date.UTC(y, m - 1 + n + 1, 0));
+    return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d, last.getUTCDate())))
+      .toISOString()
+      .slice(0, 10);
+  };
+  const regularStart = addMonths(3);
+
+  await field(page, "name").fill("Spotify");
+  await field(page, "amount").fill("4,99");
+  await field(page, "trial").check();
+  await field(page, "trial_amount").fill("0,99");
+  await field(page, "trial_mode").selectOption("once");
+  await field(page, "trial_every").fill("3");
+  await expect(field(page, "trial_end")).toHaveValue(regularStart);
+  await button(page, "Speichern").click();
+
+  await page.goto("/");
+  await expect(page.locator(".hero .total")).toContainText("0,33");
+
+  await page.goto("/calendar?month=" + anchor.slice(0, 7));
+  await expect(page.locator(".day a")).toContainText("0,99");
+  await page.goto("/calendar?month=" + addMonths(1).slice(0, 7));
+  await expect(page.locator(".day a")).toHaveCount(0);
+  await page.goto("/calendar?month=" + addMonths(2).slice(0, 7));
+  await expect(page.locator(".day a")).toHaveCount(0);
+  await page.goto("/calendar?month=" + regularStart.slice(0, 7));
+  await expect(page.locator(".day a")).toContainText("4,99");
+});

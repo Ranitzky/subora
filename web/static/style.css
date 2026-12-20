@@ -314,6 +314,19 @@ main {
   align-items: end;
   gap: 12px;
 }
+.pair:has(> [hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.trial-box {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--well);
+  border: 1px solid var(--line);
+}
+.trial-box input,
+.trial-box select {
+  background: var(--panel);
+}
 label,
 legend {
   font-size: 0.9rem;

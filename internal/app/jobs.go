@@ -39,10 +39,14 @@ func reminders(subs []billing.Subscription, c Config, now time.Time) []notice {
 		if horizon < 0 {
 			continue
 		}
+		var trialDue billing.Day
+		if s.Trial != "" {
+			trialDue = s.Next(s.Trial)
+		}
 		s.Occurrences(today, today.Add(horizon+1), func(d billing.Day, price int64) bool {
 			leads := payments
 			label := choose(c.Language, "Payment", "Zahlung")
-			if d == s.Trial {
+			if trialDue != "" && d == trialDue {
 				leads = trials
 				label = choose(c.Language, "Trial ends", "Testphase endet")
 			}

@@ -18,6 +18,22 @@ func Date(t time.Time) Day     { return Day(t.Format(time.DateOnly)) }
 func (d Day) Time() time.Time  { t, _ := time.Parse(time.DateOnly, string(d)); return t }
 func (d Day) Valid() bool      { return d >= "1900-01-01" && d <= "2200-12-31" && Date(d.Time()) == d }
 func (d Day) Add(days int) Day { return Date(d.Time().AddDate(0, 0, days)) }
+func (d Day) AddPeriod(n int, unit string) Day {
+	t := d.Time()
+	switch unit {
+	case "day":
+		return Date(t.AddDate(0, 0, n))
+	case "week":
+		return Date(t.AddDate(0, 0, n*7))
+	case "year":
+		n *= 12
+		fallthrough
+	default:
+		m := t.Month() + time.Month(n)
+		last := time.Date(t.Year(), m+1, 0, 0, 0, 0, 0, time.UTC)
+		return Date(last.AddDate(0, 0, min(0, t.Day()-last.Day())))
+	}
+}
 func (d Day) Month(delta int) Day {
 	t := d.Time()
 	return Date(time.Date(t.Year(), t.Month()+time.Month(delta), 1, 0, 0, 0, 0, time.UTC))
@@ -45,6 +61,8 @@ type Subscription struct {
 	Every                                               int
 	Anchor, Since, Created, Trial, End                  Day
 	First                                               Day
+	TrialCents                                          int64 `json:",omitempty"`
+	TrialOnce                                           bool  `json:",omitempty"`
 	History                                             []Schedule
 	Prices                                              []Price
 	Pauses                                              []Pause
@@ -100,6 +118,9 @@ func (s Subscription) Valid() bool {
 	if !s.Anchor.Valid() || !s.Since.Valid() || !s.Created.Valid() || s.Trial != "" && !s.Trial.Valid() || s.End != "" && !s.End.Valid() || s.First != "" && !s.First.Valid() {
 		return false
 	}
+	if s.TrialCents < 0 || s.TrialCents > 999999999999 || s.Trial == "" && (s.TrialCents > 0 || s.TrialOnce) || s.TrialCents == 0 && s.TrialOnce || s.PaidTrial() && s.Trial <= s.Since {
+		return false
+	}
 	var until Day
 	for _, old := range s.History {
 		if !old.Until.Valid() || old.Until <= until || !old.Anchor.Valid() || old.First != "" && !old.First.Valid() || old.Every < 1 || old.Every > 365 || !slices.Contains([]string{"day", "week", "month", "year"}, old.Unit) {
@@ -141,13 +162,28 @@ func (s *Subscription) SetSchedule(today, anchor Day, unit string, every int) {
 	s.First = max(today, anchor)
 }
 
-func (s Subscription) PriceAt(d Day) int64 {
+func (s Subscription) PaidTrial() bool {
+	return s.Trial != "" && s.TrialCents > 0
+}
+
+func (s Subscription) InPaidTrial(today Day) bool {
+	return s.PaidTrial() && s.Trial > today && s.End == "" && !s.Paused(today)
+}
+
+func (s Subscription) RegularPriceAt(d Day) int64 {
 	for i := len(s.Prices) - 1; i >= 0; i-- {
 		if s.Prices[i].From <= d {
 			return s.Prices[i].Cents
 		}
 	}
 	return s.Prices[0].Cents
+}
+
+func (s Subscription) PriceAt(d Day) int64 {
+	if s.PaidTrial() && d < s.Trial {
+		return s.TrialCents
+	}
+	return s.RegularPriceAt(d)
 }
 
 func (s *Subscription) Price(p Price) {
@@ -248,7 +284,6 @@ func (s Subscription) recurrence(start Day) (int, func(int) Day) {
 
 // Occurrences visits the half-open date interval [start, end).
 func (s Subscription) Occurrences(start, end Day, visit func(Day, int64) bool) {
-	start = max(start, s.Since, s.Trial)
 	if s.End != "" {
 		end = min(end, s.End.Add(1))
 	}
@@ -256,6 +291,18 @@ func (s Subscription) Occurrences(start, end Day, visit func(Day, int64) bool) {
 		if p.Until == "" {
 			end = min(end, p.From)
 		}
+	}
+	if s.PaidTrial() && s.TrialOnce {
+		if d := s.Since; d >= start && d < end && d < s.Trial && !s.Paused(d) {
+			if !visit(d, s.TrialCents) {
+				return
+			}
+		}
+		start = max(start, s.Since, s.Trial)
+	} else if s.PaidTrial() {
+		start = max(start, s.Since)
+	} else {
+		start = max(start, s.Since, s.Trial)
 	}
 	if start >= end {
 		return
@@ -327,4 +374,18 @@ func (s Subscription) Average(cents int64, yearly bool) int64 {
 		divisor *= 12
 	}
 	return (cents*multiplier + divisor/2) / divisor
+}
+
+func (s Subscription) CurrentAverage(today Day, cents int64, yearly bool) int64 {
+	if s.InPaidTrial(today) && s.TrialOnce && s.Since < s.Trial {
+		trial := Subscription{Every: max(1, s.Since.Until(s.Trial)), Unit: "day"}
+		a, b := s.Since.Time(), s.Trial.Time()
+		if months := 12*(b.Year()-a.Year()) + int(b.Month()-a.Month()); months > 0 && s.Since.AddPeriod(months, "month") == s.Trial {
+			trial = Subscription{Every: months, Unit: "month"}
+		} else if trial.Every%7 == 0 {
+			trial = Subscription{Every: trial.Every / 7, Unit: "week"}
+		}
+		return trial.Average(cents, yearly)
+	}
+	return s.Average(cents, yearly)
 }
