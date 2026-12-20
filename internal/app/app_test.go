@@ -583,3 +583,125 @@ func TestGeneralAndManualRateForms(t *testing.T) {
 		})
 	}
 }
+
+func TestPaidTrialFormsTotalsAndReminders(t *testing.T) {
+	a := testApp(t, true)
+	c, _, _ := settings(a.db)
+	c.Due = "3"
+	c.Trials = "7"
+	if err := saveConfig(a.db, c); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create recurring paid trial using duration (3 months at 0.99, then 4.99).
+	req := httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"action": {"save"}, "name": {"Audible"}, "amount": {"4,99"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "anchor": {"2026-01-01"},
+		"trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"recurring"},
+		"trial_every": {"3"}, "trial_unit": {"month"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	subs, err := loadSubscriptions(a.db)
+	if err != nil || len(subs) != 1 {
+		t.Fatal(err, subs)
+	}
+	s := subs[0]
+	if s.Trial != "2026-04-01" || s.TrialCents != 99 || s.TrialOnce || s.RegularPriceAt("2026-01-01") != 499 {
+		t.Fatalf("unexpected subscription: %+v", s)
+	}
+
+	// Dashboard counts paid trial in totals, expected, remaining and PaidTrials.
+	v := a.newView(httptest.NewRequest("GET", "/", nil), c, "", "app", false)
+	if err := v.populate(subs); err != nil {
+		t.Fatal(err)
+	}
+	if v.Total != 99 || v.Expected != 99 || v.Remaining != 99 || v.Active != 0 || v.PaidTrials != 1 || v.Paying != 1 {
+		t.Fatalf("unexpected dashboard: total=%d expected=%d remaining=%d active=%d paidTrials=%d paying=%d", v.Total, v.Expected, v.Remaining, v.Active, v.PaidTrials, v.Paying)
+	}
+
+	// Payment reminder during trial uses Due lead and 0.99; end of trial uses Trials lead and 4.99.
+	mid := reminders(subs, c, time.Date(2026, 1, 29, 10, 0, 0, 0, time.UTC))
+	if len(mid) != 1 || !strings.Contains(mid[0].Text, "Zahlung") || !strings.Contains(mid[0].Text, "0,99") {
+		t.Fatalf("unexpected mid-trial reminder: %+v", mid)
+	}
+	end := reminders(subs, c, time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC))
+	if len(end) != 1 || !strings.Contains(end[0].Text, "Testphase endet") || !strings.Contains(end[0].Text, "4,99") {
+		t.Fatalf("unexpected trial-end reminder: %+v", end)
+	}
+
+	// Editing after the last reduced payment (next == Trial) succeeds without errors.
+	a.now = func() time.Time { return time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC) }
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"id": {s.ID}, "action": {"save"}, "name": {"Audible"}, "amount": {"5,49"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "anchor": {"2026-04-01"}, "since": {"2026-01-01"},
+		"trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"recurring"}, "trial_end": {"2026-04-01"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := getSub(a.db, s.ID)
+	if err != nil || len(updated.Prices) != 1 || updated.RegularPriceAt("2026-04-01") != 549 || updated.TrialCents != 99 {
+		t.Fatalf("unexpected edited trial: %+v", updated)
+	}
+
+	// Create one-time paid trial and verify shortening trial_end on a later day works.
+	a.now = func() time.Time { return time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC) }
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"action": {"save"}, "name": {"Spotify"}, "amount": {"10,99"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "anchor": {"2026-01-01"},
+		"trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"once"}, "trial_end": {"2026-04-01"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	subs, _ = loadSubscriptions(a.db)
+	once := subs[1]
+	if !once.TrialOnce || once.Since != "2026-01-01" || once.Anchor != "2026-04-01" || once.Trial != "2026-04-01" {
+		t.Fatalf("unexpected one-time trial: %+v", once)
+	}
+	a.now = func() time.Time { return time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC) }
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"id": {once.ID}, "action": {"save"}, "name": {"Spotify"}, "amount": {"10,99"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "anchor": {"2026-04-01"}, "since": {"2026-01-01"},
+		"trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"once"}, "trial_end": {"2026-03-01"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	once, _ = getSub(a.db, once.ID)
+	if once.Trial != "2026-03-01" || once.Anchor != "2026-03-01" || once.Since != "2026-01-01" {
+		t.Fatalf("failed to shorten one-time trial: %+v", once)
+	}
+
+	// Backup and restore preserve paid trial fields.
+	raw, err := a.archive("secret backup pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.restore(raw, "secret backup pass"); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := getSub(a.db, once.ID)
+	if err != nil || !restored.TrialOnce || restored.TrialCents != 99 || restored.Trial != "2026-03-01" {
+		t.Fatalf("backup lost trial fields: %+v", restored)
+	}
+
+	// Reject malformed paid trial submissions.
+	for _, form := range []url.Values{
+		{"action": {"save"}, "name": {"Bad"}, "amount": {"4,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "anchor": {"2026-01-02"}, "trial": {"1"}, "trial_amount": {"0,99"}},
+		{"action": {"save"}, "name": {"Bad"}, "amount": {"4,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "anchor": {"2026-01-02"}, "trial": {"1"}, "trial_amount": {"0,99"}, "trial_end": {"2026-01-02"}},
+		{"action": {"save"}, "name": {"Bad"}, "amount": {"4,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "anchor": {"2026-01-02"}, "trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"invalid"}, "trial_end": {"2026-04-02"}},
+	} {
+		req = httptest.NewRequest("POST", "/subscription", nil)
+		req.PostForm = form
+		if err := a.edit(req, &c); err != errInput {
+			t.Fatalf("expected errInput for %v, got %v", form, err)
+		}
+	}
+}

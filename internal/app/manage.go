@@ -334,13 +334,19 @@ func readSubscription(r *http.Request, s *billing.Subscription, c *Config, today
 		}
 		from := billing.Day(field(r, "effective"))
 		if from == "" {
-			from = max(today, s.Since)
+			if s.Trial > today && len(s.Prices) == 1 {
+				s.Prices[0].Cents = cents
+			} else {
+				from = max(today, s.Since)
+			}
 		}
-		if !from.Valid() || from < s.Since {
-			return errInput
-		}
-		if s.PriceAt(from) != cents {
-			s.Price(billing.Price{From: from, Cents: cents})
+		if from != "" {
+			if !from.Valid() || from < s.Since {
+				return errInput
+			}
+			if s.RegularPriceAt(from) != cents {
+				s.Price(billing.Price{From: from, Cents: cents})
+			}
 		}
 	}
 
@@ -366,25 +372,117 @@ func readSchedule(r *http.Request, s *billing.Subscription, today billing.Day, c
 	if !anchor.Valid() {
 		return errInput
 	}
+	start := billing.Day(field(r, "since"))
+	if start != "" && !start.Valid() {
+		return errInput
+	}
+	if field(r, "trial") != "1" {
+		s.SetSchedule(today, anchor, unit, every)
+		if creating {
+			s.Since = min(today, s.Anchor)
+		}
+		if start != "" {
+			if start > anchor && start != s.Since {
+				return errInput
+			}
+			s.Since = start
+		}
+		if s.Trial > today {
+			s.Trial = ""
+			s.TrialCents = 0
+			s.TrialOnce = false
+		}
+		return nil
+	}
+
+	var trialCents int64
+	if raw := field(r, "trial_amount"); raw != "" {
+		n, err := billing.Money(raw)
+		if err != nil {
+			return errInput
+		}
+		trialCents = n
+	}
+	if trialCents == 0 {
+		if anchor < today {
+			return errInput
+		}
+		s.SetSchedule(today, anchor, unit, every)
+		if creating {
+			s.Since = min(today, s.Anchor)
+		}
+		if start != "" {
+			if start > anchor && start != s.Since {
+				return errInput
+			}
+			s.Since = start
+		}
+		s.Trial = anchor
+		s.TrialCents = 0
+		s.TrialOnce = false
+		return nil
+	}
+
+	mode := field(r, "trial_mode")
+	if mode == "" {
+		mode = "recurring"
+	}
+	if mode != "recurring" && mode != "once" {
+		return errInput
+	}
+	trialEnd := billing.Day(field(r, "trial_end"))
+	if trialEnd == "" {
+		n := number(field(r, "trial_every"))
+		tu := field(r, "trial_unit")
+		if n < 1 || n > 365 || !slices.Contains([]string{"day", "week", "month", "year"}, tu) {
+			return errInput
+		}
+		trialEnd = anchor.AddPeriod(n, tu)
+	}
+	if !trialEnd.Valid() || trialEnd < today {
+		return errInput
+	}
+	if mode == "once" {
+		if creating {
+			if start != "" {
+				s.Since = start
+			} else {
+				s.Since = anchor
+			}
+		} else if start != "" && start != s.Since {
+			s.Since = start
+		} else if anchor < trialEnd && anchor != s.Next(today) {
+			s.Since = anchor
+		}
+		if s.Since >= trialEnd {
+			return errInput
+		}
+		s.SetSchedule(today, trialEnd, unit, every)
+		s.Trial = trialEnd
+		s.TrialCents = trialCents
+		s.TrialOnce = true
+		return nil
+	}
+
+	if trialEnd < anchor {
+		return errInput
+	}
 	s.SetSchedule(today, anchor, unit, every)
 	if creating {
 		s.Since = min(today, s.Anchor)
 	}
-	if start := billing.Day(field(r, "since")); start != "" {
+	if start != "" {
 		if start > anchor && start != s.Since {
 			return errInput
 		}
 		s.Since = start
 	}
-	if field(r, "trial") == "1" {
-		if anchor < today {
-			return errInput
-		}
-		s.Trial = anchor
-	} else if s.Trial > today {
-		s.Trial = ""
+	if trialEnd <= s.Since || trialEnd <= anchor && (creating && start == "" || s.Since >= anchor) {
+		return errInput
 	}
-
+	s.Trial = trialEnd
+	s.TrialCents = trialCents
+	s.TrialOnce = false
 	return nil
 }
 

@@ -10,13 +10,13 @@
     {{end}}
   </datalist>
   <div class="pair">
-    <label>{{t "Price"}}<input name="amount" required inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}" value="{{if .ID}}{{decimal .Current}}{{end}}">
+    <label><span id="price-label" {{if gt .Trial $.Today}}hidden{{end}}>{{t "Price"}}</span><span id="regular-price-label" {{if not (gt .Trial $.Today)}}hidden{{end}}>{{t "Regular price"}}</span><input name="amount" required inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}" value="{{if .ID}}{{decimal .Regular}}{{end}}">
     </label>
     <label>{{t "Currency"}}{{if .ID}}<input name="currency" readonly value="{{.Currency}}">
     {{else}}{{template "currency" .Currency}}{{end}}</label>
   </div>
   {{if .ID}}
-  <label>{{t "New price from"}}<input type="date" name="effective" min="{{.Since}}">
+  <label id="effective-wrap" {{if gt .Trial $.Today}}hidden{{end}}>{{t "New price from"}}<input type="date" name="effective" min="{{.Since}}">
     <small>{{t "Leave blank for today."}}</small>
   </label>
   {{end}}
@@ -27,7 +27,7 @@
       {{end}}
     </select>
     </label>
-    <label><span id="due-label">{{t "Next payment"}}</span><span id="trial-label" hidden>{{t "First paid day"}}</span><input type="date" required name="anchor" value="{{if .Next}}{{.Next}}{{else}}{{.Anchor}}{{end}}">
+    <label><span id="due-label" {{if and (gt .Trial $.Today) (not .PaidTrial)}}hidden{{end}}>{{t "Next payment"}}</span><span id="trial-label" {{if not (and (gt .Trial $.Today) (not .PaidTrial))}}hidden{{end}}>{{t "First paid day"}}</span><input type="date" required name="anchor" value="{{if .Next}}{{.Next}}{{else}}{{.Anchor}}{{end}}">
     </label>
   </div>
   <div class="pair" id="custom">
@@ -42,7 +42,34 @@
   </div>
   {{if or (not .ID) (gt .Trial $.Today)}}
   <label class="choice"><input name="trial" type="checkbox" value="1" {{if gt .Trial $.Today}}checked{{end}}>
-  {{t "Free trial"}}</label>
+  {{t "Trial period"}}</label>
+  <div class="stack trial-box" id="trial-fields" {{if not (gt .Trial $.Today)}}hidden{{end}}>
+    <div class="pair">
+      <label>{{t "Trial price"}}<input name="trial_amount" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}" value="{{if .TrialCents}}{{decimal .TrialCents}}{{end}}">
+      </label>
+      <label id="trial-mode-wrap" {{if not (and (gt .Trial $.Today) .PaidTrial)}}hidden{{end}}>{{t "Trial billing"}}
+      <select name="trial_mode">
+        <option value="recurring" {{if not .TrialOnce}}selected{{end}}>{{t "Per interval"}}</option>
+        <option value="once" {{if .TrialOnce}}selected{{end}}>{{t "One-time"}}</option>
+      </select>
+      </label>
+    </div>
+    <small id="trial-free-hint" {{if and (gt .Trial $.Today) .PaidTrial}}hidden{{end}}>{{t "Leave blank or 0 for a free trial."}}</small>
+    <div class="stack" id="trial-paid" {{if not (and (gt .Trial $.Today) .PaidTrial)}}hidden{{end}}>
+      <div class="pair">
+        <label>{{t "Trial duration"}}<input name="trial_every" type="number" min="1" max="365" placeholder="3">
+        </label>
+        <label>{{t "Unit"}}
+        <select name="trial_unit">
+          {{range $.Units}}<option value="{{.}}" {{if eq $.Focus.Unit .}}selected{{end}}>{{t (printf "%ss" .)}}</option>
+          {{end}}
+        </select>
+        </label>
+      </div>
+      <label>{{t "Regular price from"}}<input type="date" name="trial_end" value="{{if and .TrialCents (gt .Trial $.Today)}}{{.Trial}}{{end}}">
+      </label>
+    </div>
+  </div>
   {{end}}
   <label>{{t "Category"}}
   <select name="category">
@@ -86,9 +113,14 @@
 {{if .ID}}
 <details id="price-history">
   <summary>{{t "Price history"}}</summary>
+  {{if .PaidTrial}}
+  <div class="bar">
+    <span class="grow">{{date .Since}} · {{t "trial"}}{{if .TrialOnce}} ({{t "One-time"}}){{end}}</span><b>{{money .TrialCents $.Focus.Currency}}</b>
+  </div>
+  {{end}}
   {{range $index, $price := .Prices}}
   <div class="bar">
-    <span class="grow">{{date .From}}</span><b>{{money .Cents $.Focus.Currency}}</b>
+    <span class="grow">{{if and (not $index) $.Focus.PaidTrial}}{{date $.Focus.Trial}}{{else}}{{date .From}}{{end}}</span><b>{{money .Cents $.Focus.Currency}}</b>
     {{if $index}}
     <form action="/subscription" method="post">
       {{template "csrf" $}}

@@ -60,6 +60,10 @@ test("dark theme and mobile settings fit on narrow viewports", async ({ page, br
     expect(await page.locator("dialog").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
   }
   await page.goto("/?edit=new");
+  await field(page, "trial").check();
+  await field(page, "trial_amount").fill("0,99");
+  await expect(field(page, "trial_end")).toBeVisible();
+  expect(await page.locator("dialog").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
   await shot("edit");
 });
 
