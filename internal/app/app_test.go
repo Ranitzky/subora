@@ -584,6 +584,64 @@ func TestGeneralAndManualRateForms(t *testing.T) {
 	}
 }
 
+func TestPrepaidDefaultAndMigration(t *testing.T) {
+	for _, lang := range []string{"en", "de"} {
+		c := defaults(lang)
+		if !c.valid() || !slices.Contains(c.Methods, "Prepaid") {
+			t.Fatalf("defaults(%q) missing Prepaid: %v", lang, c.Methods)
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		methods []string
+		want    []string
+	}{
+		{
+			name:    "adds prepaid to existing database",
+			methods: []string{"PayPal", "Kreditkarte", "Lastschrift"},
+			want:    []string{"PayPal", "Kreditkarte", "Lastschrift", "Prepaid"},
+		},
+		{
+			name:    "does not duplicate existing prepaid",
+			methods: []string{"PayPal", "Prepaid"},
+			want:    []string{"PayPal", "Prepaid"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			db, err := sql.Open("sqlite3", filepath.Join(dir, "subora.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sql1, err := os.ReadFile(filepath.Join("..", "..", "migrations", "001.sql"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = db.Exec(string(sql1) + "\nPRAGMA user_version=1"); err != nil {
+				t.Fatal(err)
+			}
+			c := defaults("de")
+			c.Methods = tc.methods
+			raw, _ := json.Marshal(c)
+			if _, err = db.Exec("INSERT INTO settings (id,body) VALUES(1,?)", string(raw)); err != nil {
+				t.Fatal(err)
+			}
+			if err = db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			a, err := Open(dir, "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.Close()
+			got, _, err := settings(a.db)
+			if err != nil || !got.valid() || !slices.Equal(got.Methods, tc.want) {
+				t.Fatalf("got %v (err=%v), want %v", got.Methods, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestPaidTrialFormsTotalsAndReminders(t *testing.T) {
 	a := testApp(t, true)
 	c, _, _ := settings(a.db)
