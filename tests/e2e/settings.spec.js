@@ -22,6 +22,7 @@ test("custom categories follow rename and unassignment", async ({ page }) => {
   await page.goto("/?panel=category");
   await page.getByPlaceholder("Neuer Name").fill("Podcasts");
   await button(page, "Hinzufügen").click();
+  await expect(page.getByLabel("Podcasts", { exact: true })).toBeVisible();
   await page.goto("/?edit=new");
   await field(page, "name").fill("Radio");
   await field(page, "amount").fill("9");
