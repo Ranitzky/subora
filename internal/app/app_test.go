@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -760,6 +761,89 @@ func TestPaidTrialFormsTotalsAndReminders(t *testing.T) {
 		req.PostForm = form
 		if err := a.edit(req, &c); err != errInput {
 			t.Fatalf("expected errInput for %v, got %v", form, err)
+		}
+	}
+}
+
+func TestBrandIcons(t *testing.T) {
+	entries, err := fs.ReadDir(web.Files, "static/icons")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cssBytes, err := fs.ReadFile(web.Files, "static/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(cssBytes)
+
+	svgFiles := map[string]bool{}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".svg") {
+			continue
+		}
+		key := strings.TrimSuffix(e.Name(), ".svg")
+		svgFiles[key] = true
+		if _, ok := brands[key]; !ok {
+			t.Errorf("embedded icon %q is not registered in brands", e.Name())
+		}
+	}
+
+	validClass := regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+	for key := range brands {
+		if !svgFiles[key] {
+			t.Errorf("brand %q is missing static/icons/%s.svg", key, key)
+		}
+		if !validClass.MatchString(key) {
+			t.Errorf("brand key %q is not a valid CSS class identifier", key)
+		}
+		rule := regexp.MustCompile(`(?m)^\.` + regexp.QuoteMeta(key) + `[, ]`)
+		if !rule.MatchString(css) {
+			t.Errorf("brand %q is missing a CSS background rule in static/style.css", key)
+		}
+	}
+
+	for alias, target := range brandAliases {
+		if _, ok := brands[target]; !ok {
+			t.Errorf("alias %q points to unknown brand %q", alias, target)
+		}
+	}
+
+	cases := []struct {
+		name, logo, manage string
+	}{
+		{"Netflix", "netflix", "https://www.netflix.com/youraccount"},
+		{"Apple Music", "applemusic", "https://account.apple.com/"},
+		{"Apple TV+", "appletv", "https://account.apple.com/"},
+		{"Apple One", "apple", "https://account.apple.com/"},
+		{"YouTube Music", "youtubemusic", "https://www.youtube.com/paid_memberships"},
+		{"YouTube Premium", "youtube", "https://www.youtube.com/paid_memberships"},
+		{"Google Drive", "googledrive", "https://play.google.com/store/account/subscriptions"},
+		{"Google Gemini Advanced", "gemini", ""},
+		{"Google One", "google", "https://play.google.com/store/account/subscriptions"},
+		{"1Password Family", "onepassword", ""},
+		{"Paramount+", "paramount", ""},
+		{"RTL+", "rtl", ""},
+		{"HBO Max", "hbo", ""},
+		{"Claude Pro", "claude", ""},
+		{"Anthropic API", "claude", ""},
+		{"Deutsche Bahn", "deutschebahn", ""},
+		{"BahnCard 50", "deutschebahn", ""},
+		{"Deutsche Telekom", "telekom", ""},
+		{"MagentaTV", "telekom", ""},
+		{"American Express Gold", "amex", ""},
+		{"Amex Platinum", "amex", ""},
+		{"PlayStation Plus", "playstation", ""},
+		{"PS Plus Essential", "playstation", ""},
+		{"Home Assistant Cloud", "homeassistant", ""},
+		{"Ko-fi", "kofi", ""},
+		{"Chess.com Diamond", "chess", ""},
+		{"Tutanota", "tuta", ""},
+		{"Unknown Local Gym", "", ""},
+	}
+	for _, tc := range cases {
+		logo, manage := matchBrand(tc.name)
+		if logo != tc.logo || manage != tc.manage {
+			t.Errorf("matchBrand(%q) = (%q, %q), want (%q, %q)", tc.name, logo, manage, tc.logo, tc.manage)
 		}
 	}
 }
