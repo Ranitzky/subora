@@ -65,7 +65,7 @@ func (a *App) exportCSV(w http.ResponseWriter, sample bool) error {
 	out := csv.NewWriter(w)
 	out.Write(columns)
 	if sample {
-		out.Write([]string{"Netflix", "12.99", c.Currency, string(today), "1", "month", "Standard", "Streaming", "", "", "", "", "", "active", ""})
+		out.Write([]string{"Netflix", "12.99", c.Currency, string(today), "1", "month", "Standard", "Streaming", "", string(today), "", "", "", "active", ""})
 	} else {
 		for _, s := range subs {
 			next := s.Next(today)
@@ -152,12 +152,7 @@ func parseCSV(raw []byte, form map[string][]string, c Config, today billing.Day,
 			}
 			return strings.TrimPrefix(strings.TrimSpace(row[j]), "'")
 		}
-		s := billing.Subscription{ID: token(), Name: get(0), Currency: strings.ToUpper(get(2)), Anchor: csvDate(get(3)), Every: 1, Unit: "month", Plan: get(6), Category: get(7), Method: get(8), Created: today, Link: get(10), Notes: get(11), Reminder: get(12)}
-		s.Since = min(today, s.Anchor)
-		s.First = max(today, s.Anchor)
-		if get(9) != "" {
-			s.Since = csvDate(get(9))
-		}
+		s := billing.Subscription{ID: token(), Name: get(0), Currency: strings.ToUpper(get(2)), Every: 1, Unit: "month", Plan: get(6), Category: get(7), Method: get(8), Created: today, Link: get(10), Notes: get(11), Reminder: get(12)}
 		if s.Currency == "" {
 			s.Currency = c.Currency
 		}
@@ -177,10 +172,38 @@ func parseCSV(raw []byte, form map[string][]string, c Config, today billing.Day,
 		if get(4) != "" {
 			s.Every = number(get(4))
 		}
+		nextRaw, sinceRaw := get(3), get(9)
+		nextDate, sinceDate := csvDate(nextRaw), csvDate(sinceRaw)
+		badDate := (nextRaw != "" && nextDate == "") || (sinceRaw != "" && sinceDate == "") || (nextDate == "" && sinceDate == "") || (sinceDate != "" && nextDate != "" && sinceDate > nextDate)
+		if !badDate {
+			if sinceDate != "" && nextDate == "" {
+				s.Since, s.Anchor, s.First = sinceDate, sinceDate, sinceDate
+			} else if sinceDate == "" {
+				s.Anchor = nextDate
+				s.Since = min(today, nextDate)
+				s.First = max(today, nextDate)
+			} else {
+				s.Since, s.Anchor, s.First = sinceDate, sinceDate, sinceDate
+				if s.Unit != "" && s.Every >= 1 && nextDate != sinceDate && nextDate != s.DefaultNext(today) {
+					if sinceDate < today && nextDate >= today {
+						s.SetSchedule(today, nextDate, s.Unit, s.Every)
+					} else if sinceDate < today {
+						s.Anchor = nextDate
+					} else {
+						s.Anchor, s.First = nextDate, max(today, nextDate)
+					}
+				}
+			}
+		}
 		switch strings.ToLower(get(13)) {
 		case "", "active":
 		case "trial":
-			s.Trial = s.Anchor
+			s.History = nil
+			if nextDate != "" {
+				s.Trial, s.Anchor, s.First = nextDate, nextDate, nextDate
+			} else {
+				s.Trial = s.Anchor
+			}
 		case "paused":
 			s.Stop(today, "")
 		case "cancelled", "ended":
@@ -194,7 +217,7 @@ func parseCSV(raw []byte, form map[string][]string, c Config, today billing.Day,
 		n, priceErr := billing.Money(get(1))
 		s.Price(billing.Price{From: s.Since, Cents: n})
 		state := "ready"
-		if !s.Valid() || s.Since > s.Anchor || priceErr != nil {
+		if badDate || !s.Valid() || priceErr != nil {
 			state = "invalid"
 		} else if seen[mark(s)] {
 			state = "duplicate"

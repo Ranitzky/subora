@@ -1007,6 +1007,10 @@ summary {
 details[open] summary {
   margin-bottom: 14px;
 }
+#payment-history .bar,
+#price-history .bar {
+  padding: 5px 0;
+}
 .swatch {
   --dot: var(--accent);
   display: grid;

@@ -27,7 +27,7 @@
       {{end}}
     </select>
     </label>
-    <label><span id="due-label" {{if and (gt .Trial $.Today) (not .PaidTrial)}}hidden{{end}}>{{t "Next payment"}}</span><span id="trial-label" {{if not (and (gt .Trial $.Today) (not .PaidTrial))}}hidden{{end}}>{{t "First paid day"}}</span><input type="date" required name="anchor" value="{{if .Next}}{{.Next}}{{else}}{{.Anchor}}{{end}}">
+    <label>{{t "Start date"}}<input type="date" required name="since" min="{{if and .ID (lt .Since $.MinStart)}}{{.Since}}{{else}}{{$.MinStart}}{{end}}" value="{{.Since}}">
     </label>
   </div>
   <div class="pair" id="custom">
@@ -40,6 +40,7 @@
     </select>
     </label>
   </div>
+  <small id="schedule-preview" aria-live="polite" data-today="{{$.Today}}">{{template "schedule-preview" $.Schedule}}</small>
   {{if or (not .ID) (gt .Trial $.Today)}}
   <label class="choice"><input name="trial" type="checkbox" value="1" {{if gt .Trial $.Today}}checked{{end}}>
   {{t "Trial period"}}</label>
@@ -55,20 +56,18 @@
       </label>
     </div>
     <small id="trial-free-hint" {{if and (gt .Trial $.Today) .PaidTrial}}hidden{{end}}>{{t "Leave blank or 0 for a free trial."}}</small>
-    <div class="stack" id="trial-paid" {{if not (and (gt .Trial $.Today) .PaidTrial)}}hidden{{end}}>
-      <div class="pair">
-        <label>{{t "Trial duration"}}<input name="trial_every" type="number" min="1" max="365" placeholder="3">
-        </label>
-        <label>{{t "Unit"}}
-        <select name="trial_unit">
-          {{range $.Units}}<option value="{{.}}" {{if eq $.Focus.Unit .}}selected{{end}}>{{t (printf "%ss" .)}}</option>
-          {{end}}
-        </select>
-        </label>
-      </div>
-      <label>{{t "Regular price from"}}<input type="date" name="trial_end" value="{{if and .TrialCents (gt .Trial $.Today)}}{{.Trial}}{{end}}">
+    <div class="pair">
+      <label>{{t "Trial duration"}}<input name="trial_every" type="number" min="1" max="365">
+      </label>
+      <label>{{t "Unit"}}
+      <select name="trial_unit">
+        {{range $.Units}}<option value="{{.}}" {{if eq $.Focus.Unit .}}selected{{end}}>{{t (printf "%ss" .)}}</option>
+        {{end}}
+      </select>
       </label>
     </div>
+    <label>{{t "Regular price from"}}<input type="date" name="trial_end" value="{{if gt .Trial $.Today}}{{.Trial}}{{end}}">
+    </label>
   </div>
   {{end}}
   <label>{{t "Category"}}
@@ -90,8 +89,8 @@
         {{end}}
       </select>
       </label>
-      <label>{{t "Start date"}}<input type="date" name="since" value="{{.Since}}">
-      <small>{{t "Earlier costs are estimates."}}</small>
+      <label id="anchor-wrap" {{if gt .Trial $.Today}}hidden{{end}}>{{t "Next payment override"}}<input type="date" name="anchor" min="{{$.Today}}" value="{{$.OverrideNext}}">
+      <small>{{t "Leave blank to calculate from start date and interval."}}</small>
       </label>
       <label>{{t "Reminders"}}<input name="reminder" value="{{.Reminder}}" placeholder="{{t "Use default"}}">
       <small>{{t "Days before, e.g. 7,3,1 or off"}}</small>
@@ -111,6 +110,16 @@
   {{template "save"}}
 </form>
 {{if .ID}}
+{{if $.History}}
+<details id="payment-history">
+  <summary>{{t "Payment history"}} · {{len $.History}} {{if eq (len $.History) 1}}{{t "payment"}}{{else}}{{t "payments"}}{{end}} · {{money $.HistoryTotal $.Focus.Currency}}</summary>
+  {{range $.History}}
+  <div class="bar">
+    <span class="grow">{{date .Day}}</span><b>{{money .Cents $.Focus.Currency}}</b>
+  </div>
+  {{end}}
+</details>
+{{end}}
 <details id="price-history">
   <summary>{{t "Price history"}}</summary>
   {{if .PaidTrial}}
@@ -165,3 +174,5 @@
   {{end}}
 </div>
 {{end}}{{end}}{{end}}
+
+{{define "schedule-preview"}}{{if .Next}}{{t "Next payment"}}: {{date .Next}}{{if eq .Past 1}} · {{t "1 past payment"}}{{else if gt .Past 1}} · {{printf (t "%d past payments") .Past}}{{end}}{{end}}{{end}}

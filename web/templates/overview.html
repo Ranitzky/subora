@@ -64,13 +64,11 @@
     </div>
     <strong class="total">{{money .Remaining .Currency}}</strong>
     <div class="bar">
-      <small>{{t "Due this month"}}{{if .Estimated}}*{{end}}</small>
+      <small>{{t "Due this month"}}</small>
       <b>{{money .Expected .Currency}}</b>
     </div>
   </section>
 </div>
-{{if .Estimated}}<small>* {{t "Includes estimated past payments"}}</small>
-{{end}}
 {{range .Alerts}}
 <form class="notice" action="/dismiss" method="post">
   {{template "csrf" $}} {{template "icon" "bell"}}
@@ -170,7 +168,7 @@
 <section class="box calendar" data-view="{{.Query.Get "view"}}">
   <div class="bar">
     <div class="actions">
-      <a href="{{.URL "month" .Prev}}" class="square" aria-label="{{t "Previous month"}}">{{template "icon" "chevron-left"}}</a>
+      {{if .Prev}}<a href="{{.URL "month" .Prev}}" class="square" aria-label="{{t "Previous month"}}">{{template "icon" "chevron-left"}}</a>{{else}}<button type="button" class="square" disabled aria-label="{{t "Previous month"}}">{{template "icon" "chevron-left"}}</button>{{end}}
       <h2>{{.MonthTitle}}</h2>
       <a href="{{.URL "month" .Next}}" class="square" aria-label="{{t "Next month"}}">{{template "icon" "chevron-right"}}</a>
     </div>
@@ -214,8 +212,6 @@
     </div>
     {{end}}
   </div>
-  {{if .Estimated}}<small>{{t "Includes estimated past payments"}}</small>
-  {{end}}
 </section>
 <div class="summary">
   <section class="box">

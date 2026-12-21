@@ -219,3 +219,31 @@ func TestAddPeriodAndPaidTrials(t *testing.T) {
 		t.Fatal("accepted one-time flag on free trial")
 	}
 }
+
+func TestHistoryStartSetSinceAndDefaultNext(t *testing.T) {
+	if got := HistoryStart("2026-12-20"); got != "2025-12-20" {
+		t.Fatalf("got %s", got)
+	}
+	if got := HistoryStart("2024-02-29"); got != "2023-02-28" {
+		t.Fatalf("got %s", got)
+	}
+
+	s := Subscription{
+		Name: "Cloud", Since: "2026-01-15", Created: "2026-12-20",
+		Anchor: "2026-01-15", First: "2026-01-15", Every: 1, Unit: "month", Currency: "EUR",
+		Prices: []Price{{"2026-01-15", 999}, {"2026-04-01", 1299}, {"2026-09-01", 1499}},
+	}
+	s.SetSince("2025-12-20")
+	if s.Since != "2025-12-20" || s.Prices[0].From != "2025-12-20" || len(s.Prices) != 3 {
+		t.Fatalf("earlier SetSince failed: %+v", s.Prices)
+	}
+	s.SetSince("2026-06-01")
+	if s.Since != "2026-06-01" || len(s.Prices) != 2 || s.Prices[0] != (Price{"2026-06-01", 1299}) || s.Prices[1] != (Price{"2026-09-01", 1499}) {
+		t.Fatalf("later SetSince failed: %+v", s.Prices)
+	}
+
+	s.SetSchedule("2026-12-20", "2027-01-10", "month", 1)
+	if s.Next("2026-12-20") != "2027-01-10" || s.DefaultNext("2026-12-20") != "2027-01-01" {
+		t.Fatalf("next=%s default=%s", s.Next("2026-12-20"), s.DefaultNext("2026-12-20"))
+	}
+}

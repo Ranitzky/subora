@@ -103,7 +103,6 @@
   "Dismiss": "Ausblenden",
   "Download backup": "Backup herunterladen",
   "Due this month": "Diesen Monat fällig",
-  "Earlier costs are estimates.": "Frühere Kosten werden geschätzt.",
   "Edit subscription": "Abo bearbeiten",
   "Enable login": "Anmeldung aktivieren",
   "Enable private calendar URL": "Private Kalender-URL aktivieren",
@@ -112,7 +111,6 @@
   "Excluded from totals because rates are missing": "Wegen fehlender Kurse aus den Summen ausgenommen",
   "Export": "Exportieren",
   "Filters": "Filter",
-  "First paid day": "Erste Zahlung",
   "Trial period": "Testphase",
   "Trial price": "Testpreis",
   "Trial billing": "Abrechnung",
@@ -125,7 +123,6 @@
   "Get started": "Einrichtung abschließen",
   "Import CSV": "CSV importieren",
   "Import valid rows": "Gültige Zeilen importieren",
-  "Includes estimated past payments": "Enthält geschätzte frühere Zahlungen",
   "Interval": "Intervall",
   "Language": "Sprache",
   "Last 12 months": "Letzte 12 Monate",
@@ -214,5 +211,12 @@
   "trial subscriptions": "Abos in Testphase",
   "Test ntfy": "ntfy testen",
   "Test Webhook": "Webhook testen",
-  "Test Pushover": "Pushover testen"
+  "Test Pushover": "Pushover testen",
+  "Next payment override": "Abweichende nächste Zahlung",
+  "Leave blank to calculate from start date and interval.": "Leer lassen für automatische Berechnung aus Startdatum und Intervall.",
+  "Payment history": "Zahlungsverlauf",
+  "payment": "Zahlung",
+  "payments": "Zahlungen",
+  "1 past payment": "1 bisherige Zahlung",
+  "%d past payments": "%d bisherige Zahlungen"
 }

@@ -41,11 +41,44 @@ type cell struct {
 	Events  []item
 }
 
+type payment struct {
+	Day   billing.Day
+	Cents int64
+}
+
+type schedulePreview struct {
+	Next billing.Day
+	Past int
+}
+
+func (a *App) previewSchedule(w http.ResponseWriter, r *http.Request, c Config) error {
+	today := billing.Date(c.now(a.now()))
+	s := billing.Subscription{Created: today}
+	id := field(r, "id")
+	if id != "" {
+		var err error
+		s, err = getSub(a.db, id)
+		if err != nil {
+			return err
+		}
+	}
+	var preview schedulePreview
+	if err := readSchedule(r, &s, today, id == ""); err == nil {
+		preview.Next = s.Next(today)
+		s.Occurrences(billing.HistoryStart(today), today, func(billing.Day, int64) bool {
+			preview.Past++
+			return true
+		})
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	return a.views[c.Language].ExecuteTemplate(w, "schedule-preview", preview)
+}
+
 type view struct {
 	Config
 	Path, Screen, Title, CSRF, Version, Base, Panel, Back, Edit, NextPage, PrevPage string
 	Secure, Encrypted, Year, Update                                                 bool
-	Today                                                                           billing.Day
+	Today, MinStart, OverrideNext                                                   billing.Day
 	Query                                                                           url.Values
 	Nav, Sections                                                                   []option
 	Devices                                                                         []device
@@ -53,11 +86,13 @@ type view struct {
 	Statuses, Cycles, Units, Accents, Week                                          []string
 	Rows, Upcoming, Top                                                             []item
 	Focus                                                                           item
+	History                                                                         []payment
+	HistoryTotal                                                                    int64
+	Schedule                                                                        schedulePreview
 	Total, Remaining, Expected, Maximum                                             int64
 	Categories, Payments, Trend                                                     []group
 	Missing                                                                         []string
 	Active, PaidTrials, Paying, Count, Matches                                      int
-	Estimated                                                                       bool
 	Alerts                                                                          []notice
 	Month, Prev, Next, MonthTitle                                                   string
 	Days                                                                            []cell
@@ -153,7 +188,8 @@ func templates() (map[string]*template.Template, error) {
 }
 
 func (a *App) newView(r *http.Request, c Config, stamp, screen string, secure bool) view {
-	v := view{Config: c, Path: r.URL.Path, Query: r.URL.Query(), Screen: screen, Secure: secure, CSRF: stamp, Today: billing.Date(c.now(a.now())), Version: Version, Update: c.Updates && c.Latest != "" && c.Latest != Version}
+	today := billing.Date(c.now(a.now()))
+	v := view{Config: c, Path: r.URL.Path, Query: r.URL.Query(), Screen: screen, Secure: secure, CSRF: stamp, Today: today, MinStart: billing.HistoryStart(today), Version: Version, Update: c.Updates && c.Latest != "" && c.Latest != Version}
 	v.Nav = []option{
 		{"/", "Overview", "layout-dashboard"},
 		{"/subscriptions", "Subscriptions", "layers"},
@@ -487,7 +523,8 @@ func (v *view) populate(subs []billing.Subscription) error {
 	end := today.Month(1)
 	from := start.Month(-11)
 	v.Count = len(subs)
-	v.Focus = item{Subscription: billing.Subscription{Currency: v.Currency, Anchor: today, Every: 1, Unit: "month"}, Next: today}
+	v.Focus = item{Subscription: billing.Subscription{Currency: v.Currency, Since: today, Anchor: today, Every: 1, Unit: "month"}, Next: today}
+	v.Schedule.Next = today
 	rates := v.rates()
 	categories := map[string]int64{}
 	methods := map[string]int64{}
@@ -541,9 +578,6 @@ func (v *view) populate(subs []billing.Subscription) error {
 				if day >= today {
 					v.Remaining += amount
 				}
-				if day < s.Created {
-					v.Estimated = true
-				}
 				trend[string(day)[:7]] += amount
 				return true
 			})
@@ -551,6 +585,26 @@ func (v *view) populate(subs []billing.Subscription) error {
 	}
 	if v.Edit != "" && v.Edit != "new" && v.Focus.ID == "" {
 		return sql.ErrNoRows
+	}
+	if v.Focus.ID != "" {
+		s := v.Focus.Subscription
+		v.Schedule.Next = v.Focus.Next
+		if s.Trial <= today && v.Focus.Next != "" {
+			defNext := s.DefaultNext(today)
+			nextAfter := v.Focus.Next.Add(1)
+			if v.Focus.Next != defNext || (s.Next(nextAfter) != "" && s.Next(nextAfter) != s.DefaultNext(nextAfter)) {
+				v.OverrideNext = v.Focus.Next
+			}
+		}
+		s.Occurrences(max(s.Since, v.MinStart), today.Add(1), func(day billing.Day, cents int64) bool {
+			v.History = append(v.History, payment{Day: day, Cents: cents})
+			v.HistoryTotal += cents
+			if day < today {
+				v.Schedule.Past++
+			}
+			return true
+		})
+		slices.Reverse(v.History)
 	}
 	v.Categories = groups(categories)
 	v.Payments = groups(methods)
@@ -641,12 +695,18 @@ func (v view) matches(row item) bool {
 }
 
 func (v *view) calendar(subs []billing.Subscription) {
+	minMonth := v.Today.Month(-11)
 	start := billing.Day(v.Query.Get("month") + "-01")
 	if !start.Valid() {
 		start = v.Today.Month(0)
 	}
+	if start < minMonth {
+		start = minMonth
+	}
 	v.Month = string(start)[:7]
-	v.Prev = string(start.Month(-1))[:7]
+	if start > minMonth {
+		v.Prev = string(start.Month(-1))[:7]
+	}
 	v.Next = string(start.Month(1))[:7]
 	v.MonthTitle = fmt.Sprintf("%s %d", monthName(v.Language, start.Time()), start.Time().Year())
 	begin := start.Add(-((int(start.Time().Weekday()) + 6) % 7))

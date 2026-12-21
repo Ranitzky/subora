@@ -656,7 +656,7 @@ func TestPaidTrialFormsTotalsAndReminders(t *testing.T) {
 	req := httptest.NewRequest("POST", "/subscription", nil)
 	req.PostForm = url.Values{
 		"action": {"save"}, "name": {"Audible"}, "amount": {"4,99"}, "currency": {"EUR"},
-		"cycle": {"1-month"}, "anchor": {"2026-01-01"},
+		"cycle": {"1-month"}, "since": {"2026-01-01"},
 		"trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"recurring"},
 		"trial_every": {"3"}, "trial_unit": {"month"},
 	}
@@ -696,7 +696,7 @@ func TestPaidTrialFormsTotalsAndReminders(t *testing.T) {
 	req = httptest.NewRequest("POST", "/subscription", nil)
 	req.PostForm = url.Values{
 		"id": {s.ID}, "action": {"save"}, "name": {"Audible"}, "amount": {"5,49"}, "currency": {"EUR"},
-		"cycle": {"1-month"}, "anchor": {"2026-04-01"}, "since": {"2026-01-01"},
+		"cycle": {"1-month"}, "since": {"2026-01-01"},
 		"trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"recurring"}, "trial_end": {"2026-04-01"},
 	}
 	if err := a.edit(req, &c); err != nil {
@@ -712,7 +712,7 @@ func TestPaidTrialFormsTotalsAndReminders(t *testing.T) {
 	req = httptest.NewRequest("POST", "/subscription", nil)
 	req.PostForm = url.Values{
 		"action": {"save"}, "name": {"Spotify"}, "amount": {"10,99"}, "currency": {"EUR"},
-		"cycle": {"1-month"}, "anchor": {"2026-01-01"},
+		"cycle": {"1-month"}, "since": {"2026-01-01"},
 		"trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"once"}, "trial_end": {"2026-04-01"},
 	}
 	if err := a.edit(req, &c); err != nil {
@@ -727,7 +727,7 @@ func TestPaidTrialFormsTotalsAndReminders(t *testing.T) {
 	req = httptest.NewRequest("POST", "/subscription", nil)
 	req.PostForm = url.Values{
 		"id": {once.ID}, "action": {"save"}, "name": {"Spotify"}, "amount": {"10,99"}, "currency": {"EUR"},
-		"cycle": {"1-month"}, "anchor": {"2026-04-01"}, "since": {"2026-01-01"},
+		"cycle": {"1-month"}, "since": {"2026-01-01"},
 		"trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"once"}, "trial_end": {"2026-03-01"},
 	}
 	if err := a.edit(req, &c); err != nil {
@@ -736,6 +736,23 @@ func TestPaidTrialFormsTotalsAndReminders(t *testing.T) {
 	once, _ = getSub(a.db, once.ID)
 	if once.Trial != "2026-03-01" || once.Anchor != "2026-03-01" || once.Since != "2026-01-01" {
 		t.Fatalf("failed to shorten one-time trial: %+v", once)
+	}
+
+	// Create free trial using unified duration (1 month from start date).
+	a.now = func() time.Time { return time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC) }
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"action": {"save"}, "name": {"FreeTrial"}, "amount": {"9,99"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "since": {"2026-01-01"},
+		"trial": {"1"}, "trial_every": {"1"}, "trial_unit": {"month"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	subs, _ = loadSubscriptions(a.db)
+	free := subs[2]
+	if free.Trial != "2026-02-01" || free.Anchor != "2026-02-01" || free.TrialCents != 0 || free.Next("2026-01-01") != "2026-02-01" {
+		t.Fatalf("unexpected free trial: %+v", free)
 	}
 
 	// Backup and restore preserve paid trial fields.
@@ -751,17 +768,154 @@ func TestPaidTrialFormsTotalsAndReminders(t *testing.T) {
 		t.Fatalf("backup lost trial fields: %+v", restored)
 	}
 
-	// Reject malformed paid trial submissions.
+	// Reject malformed trial submissions.
 	for _, form := range []url.Values{
-		{"action": {"save"}, "name": {"Bad"}, "amount": {"4,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "anchor": {"2026-01-02"}, "trial": {"1"}, "trial_amount": {"0,99"}},
-		{"action": {"save"}, "name": {"Bad"}, "amount": {"4,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "anchor": {"2026-01-02"}, "trial": {"1"}, "trial_amount": {"0,99"}, "trial_end": {"2026-01-02"}},
-		{"action": {"save"}, "name": {"Bad"}, "amount": {"4,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "anchor": {"2026-01-02"}, "trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"invalid"}, "trial_end": {"2026-04-02"}},
+		{"action": {"save"}, "name": {"Bad"}, "amount": {"4,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "since": {"2026-01-02"}, "trial": {"1"}, "trial_amount": {"0,99"}},
+		{"action": {"save"}, "name": {"Bad"}, "amount": {"4,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "since": {"2026-01-02"}, "trial": {"1"}, "trial_amount": {"0,99"}, "trial_end": {"2026-01-02"}},
+		{"action": {"save"}, "name": {"Bad"}, "amount": {"4,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "since": {"2026-01-02"}, "trial": {"1"}, "trial_amount": {"0,99"}, "trial_mode": {"invalid"}, "trial_end": {"2026-04-02"}},
+		{"action": {"save"}, "name": {"BadFree"}, "amount": {"4,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "since": {"2026-01-02"}, "trial": {"1"}},
 	} {
 		req = httptest.NewRequest("POST", "/subscription", nil)
 		req.PostForm = form
 		if err := a.edit(req, &c); err != errInput {
 			t.Fatalf("expected errInput for %v, got %v", form, err)
 		}
+	}
+}
+
+func TestStartDateHistoryOverrideAndLookbackLimit(t *testing.T) {
+	a := testApp(t, true)
+	a.now = func() time.Time { return time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC) }
+	c, _, _ := settings(a.db)
+
+	// Reject start date older than 12 months on creation.
+	req := httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"action": {"save"}, "name": {"TooOld"}, "amount": {"10,00"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "since": {"2025-12-19"},
+	}
+	if err := a.edit(req, &c); err != errInput {
+		t.Fatalf("expected errInput for start date older than 12 months, got %v", err)
+	}
+
+	// Create monthly subscription started 5 months ago; all past payments are populated without gaps.
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"action": {"save"}, "name": {"Streaming"}, "amount": {"12,99"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "since": {"2026-07-15"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	subs, _ := loadSubscriptions(a.db)
+	s := subs[0]
+	if s.Next("2026-12-20") != "2027-01-15" {
+		t.Fatalf("unexpected next: %s", s.Next("2026-12-20"))
+	}
+
+	v := a.newView(httptest.NewRequest("GET", "/subscriptions?edit="+s.ID, nil), c, "", "app", false)
+	if err := v.populate(subs); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.History) != 6 || v.History[0].Day != "2026-12-15" || v.History[5].Day != "2026-07-15" || v.HistoryTotal != 6*1299 || v.OverrideNext != "" {
+		t.Fatalf("unexpected history: %+v total=%d override=%s", v.History, v.HistoryTotal, v.OverrideNext)
+	}
+
+	// Backfill historical price: pin current price from 2026-10-01 first, then lower initial price from 2026-07-15.
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"id": {s.ID}, "action": {"save"}, "name": {"Streaming"}, "amount": {"12,99"}, "currency": {"EUR"},
+		"effective": {"2026-10-01"}, "cycle": {"1-month"}, "since": {"2026-07-15"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"id": {s.ID}, "action": {"save"}, "name": {"Streaming"}, "amount": {"9,99"}, "currency": {"EUR"},
+		"effective": {"2026-07-15"}, "cycle": {"1-month"}, "since": {"2026-07-15"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	subs, _ = loadSubscriptions(a.db)
+	v = a.newView(httptest.NewRequest("GET", "/subscriptions?edit="+s.ID, nil), c, "", "app", false)
+	if err := v.populate(subs); err != nil {
+		t.Fatal(err)
+	}
+	if v.HistoryTotal != 3*999+3*1299 {
+		t.Fatalf("expected backfilled total %d, got %d (%+v)", 3*999+3*1299, v.HistoryTotal, v.History)
+	}
+
+	// Next payment override shifts future payments without rewriting past payment days.
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"id": {s.ID}, "action": {"save"}, "name": {"Streaming"}, "amount": {"12,99"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "since": {"2026-07-15"}, "anchor": {"2027-01-01"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	subs, _ = loadSubscriptions(a.db)
+	v = a.newView(httptest.NewRequest("GET", "/subscriptions?edit="+s.ID, nil), c, "", "app", false)
+	if err := v.populate(subs); err != nil {
+		t.Fatal(err)
+	}
+	if v.Focus.Next != "2027-01-01" || v.OverrideNext != "2027-01-01" || len(v.History) != 6 || v.History[0].Day != "2026-12-15" {
+		t.Fatalf("override broke history: next=%s override=%s history=%+v", v.Focus.Next, v.OverrideNext, v.History)
+	}
+
+	// Existing aged subscription (>12 months old) remains editable with unchanged start date, and history caps at 12 months.
+	aged := billing.Subscription{
+		ID: token(), Name: "Legacy", Currency: "EUR", Since: "2023-03-10", Created: "2023-03-10",
+		Anchor: "2023-03-10", First: "2023-03-10", Unit: "month", Every: 1,
+		Prices: []billing.Price{{From: "2023-03-10", Cents: 500}},
+	}
+	if err := saveSub(a.db, aged); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"id": {aged.ID}, "action": {"save"}, "name": {"Legacy Renamed"}, "amount": {"5,00"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "since": {"2023-03-10"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatalf("aged subscription edit failed: %v", err)
+	}
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"id": {aged.ID}, "action": {"save"}, "name": {"Legacy"}, "amount": {"5,00"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "since": {"2024-01-10"},
+	}
+	if err := a.edit(req, &c); err != errInput {
+		t.Fatalf("expected errInput when changing start date to >12 months ago, got %v", err)
+	}
+	subs, _ = loadSubscriptions(a.db)
+	v = a.newView(httptest.NewRequest("GET", "/subscriptions?edit="+aged.ID, nil), c, "", "app", false)
+	if err := v.populate(subs); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.History) != 12 || v.History[len(v.History)-1].Day != "2026-01-10" || v.History[0].Day != "2026-12-10" {
+		t.Fatalf("aged history not capped at 12 months: %+v", v.History)
+	}
+
+	// Calendar clamps lookback to the 12-month window and clears Prev at the earliest month.
+	cal := a.newView(httptest.NewRequest("GET", "/calendar?month=2024-05", nil), c, "", "app", false)
+	if err := cal.populate(subs); err != nil {
+		t.Fatal(err)
+	}
+	if cal.Month != "2026-01" || cal.Prev != "" || cal.Next != "2026-02" {
+		t.Fatalf("calendar did not clamp lookback: month=%s prev=%s next=%s", cal.Month, cal.Prev, cal.Next)
+	}
+
+	// CSV accepts since-only, next-only, both (override) and aged since dates.
+	csvData := "name,price,since,next,cycle\nSinceOnly,9.99,2026-06-15,,monthly\nNextOnly,4.99,,2027-01-05,monthly\nBothOverride,11.99,2026-08-10,2027-01-02,monthly\nAged,7.99,2022-05-01,,monthly\nNoDate,5.00,,,monthly\n"
+	parsed, err := parseCSV([]byte(csvData), nil, c, "2026-12-20", nil)
+	if err != nil || parsed.Count != 4 || parsed.Lines[4].State != "invalid" {
+		t.Fatalf("unexpected CSV result: err=%v count=%d lines=%+v", err, parsed.Count, parsed.Lines)
+	}
+	if parsed.Lines[0].Sub.Next("2026-12-20") != "2027-01-15" || parsed.Lines[2].Sub.Next("2026-12-20") != "2027-01-02" || parsed.Lines[3].Sub.Since != "2022-05-01" {
+		t.Fatalf("unexpected CSV schedules: %+v", parsed.Lines)
 	}
 }
 
@@ -844,6 +998,84 @@ func TestBrandIcons(t *testing.T) {
 		logo, manage := matchBrand(tc.name)
 		if logo != tc.logo || manage != tc.manage {
 			t.Errorf("matchBrand(%q) = (%q, %q), want (%q, %q)", tc.name, logo, manage, tc.logo, tc.manage)
+		}
+	}
+}
+func TestScheduleEditRegressions(t *testing.T) {
+	t.Run("clear override after coincident short month", func(t *testing.T) {
+		s := billing.Subscription{Since: "2026-01-31", Created: "2026-01-31", Anchor: "2026-02-28", First: "2026-02-28", Unit: "month", Every: 1}
+		req := httptest.NewRequest("POST", "/subscription", nil)
+		req.PostForm = url.Values{"since": {"2026-01-31"}, "cycle": {"1-month"}}
+		if err := readSchedule(req, &s, "2026-02-10", false); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Next("2026-03-01"); got != "2026-03-31" {
+			t.Errorf("next = %s, want March 31", got)
+		}
+	})
+	t.Run("save existing recurring trial", func(t *testing.T) {
+		s := billing.Subscription{Since: "2026-01-10", Created: "2026-01-10", Anchor: "2026-01-15", First: "2026-01-15", Unit: "month", Every: 1, Trial: "2026-05-15", TrialCents: 100}
+		req := httptest.NewRequest("POST", "/subscription", nil)
+		req.PostForm = url.Values{"since": {"2026-01-10"}, "cycle": {"1-month"}, "trial": {"1"}, "trial_end": {"2026-05-15"}, "trial_amount": {"1.00"}}
+		if err := readSchedule(req, &s, "2026-02-01", false); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Next("2026-02-01"); got != "2026-02-15" {
+			t.Errorf("next = %s, want February 15", got)
+		}
+	})
+	t.Run("move start past future price", func(t *testing.T) {
+		s := billing.Subscription{Since: "2026-01-10", Created: "2026-01-10", Anchor: "2026-01-10", First: "2026-01-10", Unit: "month", Every: 1, Currency: "EUR", Prices: []billing.Price{{From: "2026-01-10", Cents: 1000}, {From: "2026-03-01", Cents: 2000}}}
+		req := httptest.NewRequest("POST", "/subscription", nil)
+		req.PostForm = url.Values{"name": {"Streaming"}, "since": {"2026-04-10"}, "cycle": {"1-month"}, "amount": {"10.00"}, "currency": {"EUR"}}
+		if err := readSubscription(req, &s, &Config{}, "2026-02-01", false); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.PriceAt("2026-04-10"); got != 2000 {
+			t.Errorf("new start price = %d, want 2000", got)
+		}
+	})
+}
+
+func TestSchedulePreviewPreservesCompletedTrialHistory(t *testing.T) {
+	a := testApp(t, true)
+	a.now = func() time.Time { return time.Date(2026, 6, 12, 10, 0, 0, 0, time.UTC) }
+	s := fixture(0)
+	s.Since, s.Created = "2026-01-10", "2026-01-10"
+	s.Trial, s.Anchor, s.First = "2026-04-15", "2026-04-15", "2026-04-15"
+	if err := saveSub(a.db, s); err != nil {
+		t.Fatal(err)
+	}
+	h := a.Handler()
+	w := requestForm(h, "GET", "/subscriptions?edit="+s.ID, nil, nil)
+	want := "Nächste Zahlung: 15.06.2026 · 2 bisherige Zahlungen"
+	stamp := regexp.MustCompile(`name="csrf" value="([a-f0-9]+)"`).FindStringSubmatch(w.Body.String())
+	if w.Code != http.StatusOK || len(stamp) != 2 || !strings.Contains(w.Body.String(), want) {
+		t.Fatalf("initial preview missing: %d", w.Code)
+	}
+	params := url.Values{"id": {s.ID}, "since": {string(s.Since)}, "cycle": {"1-month"}, "csrf": {stamp[1]}}
+	w = requestForm(h, "POST", "/subscription/preview", params, w.Result().Cookies())
+	if w.Code != http.StatusOK || w.Body.String() != want {
+		t.Fatalf("live preview: %d %q", w.Code, w.Body.String())
+	}
+}
+
+func TestRecurringTrialStartsRegularCadenceOnSelectedDate(t *testing.T) {
+	req := httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"name": {"Audible"}, "amount": {"4.99"}, "currency": {"EUR"},
+		"cycle": {"1-month"}, "since": {"2026-01-10"}, "trial": {"1"},
+		"trial_amount": {"0.99"}, "trial_end": {"2026-03-15"},
+	}
+	s := billing.Subscription{Created: "2026-01-01"}
+	if err := readSubscription(req, &s, &Config{}, s.Created, true); err != nil {
+		t.Fatal(err)
+	}
+	for day, want := range map[billing.Day]billing.Day{
+		"2026-02-11": "2026-03-10", "2026-03-11": "2026-03-15", "2026-03-16": "2026-04-15",
+	} {
+		if got := s.Next(day); got != want {
+			t.Errorf("next from %s = %s, want %s", day, got, want)
 		}
 	}
 }

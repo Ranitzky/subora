@@ -62,7 +62,7 @@ type Subscription struct {
 	Anchor, Since, Created, Trial, End                  Day
 	First                                               Day
 	TrialCents                                          int64 `json:",omitempty"`
-	TrialOnce                                           bool  `json:",omitempty"`
+	TrialOnce, TrialTransition                          bool  `json:",omitempty"`
 	History                                             []Schedule
 	Prices                                              []Price
 	Pauses                                              []Pause
@@ -118,6 +118,9 @@ func (s Subscription) Valid() bool {
 	if !s.Anchor.Valid() || !s.Since.Valid() || !s.Created.Valid() || s.Trial != "" && !s.Trial.Valid() || s.End != "" && !s.End.Valid() || s.First != "" && !s.First.Valid() {
 		return false
 	}
+	if s.TrialTransition && (!s.PaidTrial() || s.TrialOnce) {
+		return false
+	}
 	if s.TrialCents < 0 || s.TrialCents > 999999999999 || s.Trial == "" && (s.TrialCents > 0 || s.TrialOnce) || s.TrialCents == 0 && s.TrialOnce || s.PaidTrial() && s.Trial <= s.Since {
 		return false
 	}
@@ -147,16 +150,73 @@ func (s Subscription) Valid() bool {
 	return true
 }
 
+// HistoryStart returns the earliest date included in the 12-month lookback window.
+func HistoryStart(today Day) Day { return today.AddPeriod(-1, "year") }
+
+func (s Subscription) defaultAnchor() Day {
+	if s.Trial != "" && (!s.PaidTrial() || s.TrialOnce) {
+		return s.Trial
+	}
+	return s.Since
+}
+
+// DefaultNext returns the next occurrence on or after today if scheduled directly from Since.
+func (s Subscription) DefaultNext(today Day) Day {
+	s.Anchor = s.defaultAnchor()
+	s.First, s.Created, s.History = s.Anchor, s.Since, nil
+	return s.Next(today)
+}
+
+// SetSince moves the start date and collapses any earlier price entries onto the price active at the new start.
+func (s *Subscription) SetSince(since Day) {
+	if s.Since == since {
+		return
+	}
+	s.Since = since
+	if len(s.Prices) == 0 {
+		return
+	}
+	if since < s.Prices[0].From {
+		s.Prices[0].From = since
+		return
+	}
+	atStart := s.RegularPriceAt(since)
+	kept := []Price{{From: since, Cents: atStart}}
+	for _, p := range s.Prices {
+		if p.From > since {
+			kept = append(kept, p)
+		}
+	}
+	s.Prices = kept
+}
+
 // SetSchedule keeps estimates before the edit day and honours an explicitly
 // selected next payment even when it is more than one interval in the future.
 func (s *Subscription) SetSchedule(today, anchor Day, unit string, every int) {
-	if s.Anchor != "" {
-		if unit == s.Unit && every == s.Every && (anchor == s.Next(today) || anchor == s.Anchor) {
-			return
-		}
-		if len(s.History) == 0 || s.History[len(s.History)-1].Until < today {
-			s.History = append(s.History, Schedule{today, s.Anchor, s.First, s.Unit, s.Every})
-		}
+	if s.Anchor != "" && unit == s.Unit && every == s.Every && (anchor == s.Next(today) || anchor == s.Anchor) {
+		return
+	}
+	s.ChangeSchedule(today, anchor, unit, every)
+}
+
+// ResetSchedule restores the default cadence while keeping earlier occurrences.
+func (s *Subscription) ResetSchedule(today Day, unit string, every int) {
+	anchor := s.defaultAnchor()
+	defaultCadence := anchor == s.Anchor
+	if s.TrialTransition && s.Trial <= today {
+		anchor = s.Trial
+		defaultCadence = defaultCadence || anchor == s.Anchor
+	}
+	if defaultCadence && unit == s.Unit && every == s.Every && s.Next(today) == s.DefaultNext(today) {
+		return
+	}
+	s.ChangeSchedule(today, anchor, unit, every)
+}
+
+// ChangeSchedule starts a new cadence even if its first due date matches the old one.
+func (s *Subscription) ChangeSchedule(today, anchor Day, unit string, every int) {
+	if s.Anchor != "" && (len(s.History) == 0 || s.History[len(s.History)-1].Until < today) {
+		s.History = append(s.History, Schedule{today, s.Anchor, s.First, s.Unit, s.Every})
 	}
 	s.Anchor, s.Unit, s.Every = anchor, unit, every
 	s.First = max(today, anchor)
@@ -171,6 +231,9 @@ func (s Subscription) InPaidTrial(today Day) bool {
 }
 
 func (s Subscription) RegularPriceAt(d Day) int64 {
+	if len(s.Prices) == 0 {
+		return 0
+	}
 	for i := len(s.Prices) - 1; i >= 0; i-- {
 		if s.Prices[i].From <= d {
 			return s.Prices[i].Cents
@@ -325,6 +388,19 @@ func (s Subscription) Occurrences(start, end Day, visit func(Day, int64) bool) {
 }
 
 func (s Subscription) rangePayments(start, end Day, visit func(Day, int64) bool) bool {
+	// During a recurring introductory offer, keep its original cadence up to the
+	// conversion date, then begin the regular cadence on that date.
+	if s.TrialTransition && s.Anchor < s.Trial && s.First <= s.Trial && end > s.Trial {
+		if !s.scheduledPayments(start, s.Trial, visit) {
+			return false
+		}
+		s.Anchor, s.First = s.Trial, s.Trial
+		start = max(start, s.Trial)
+	}
+	return s.scheduledPayments(start, end, visit)
+}
+
+func (s Subscription) scheduledPayments(start, end Day, visit func(Day, int64) bool) bool {
 	if start >= s.Created {
 		start = max(start, s.First)
 	}
