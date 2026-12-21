@@ -88,7 +88,7 @@ func (a *App) Handler() http.Handler {
 		// Network tests and downloads never take the database write lock.
 		switch {
 		case r.URL.Path == "/test":
-		case r.Method == "POST" && r.URL.Path != "/backup":
+		case r.Method == "POST" && r.URL.Path != "/backup" && r.URL.Path != "/subscription/preview":
 			a.mu.Lock()
 			defer a.mu.Unlock()
 		default:
@@ -226,6 +226,8 @@ func (a *App) route(w http.ResponseWriter, r *http.Request, stamp string) error 
 		return errInput
 	case "/password", "/logout", "/revoke":
 		err = a.security(w, r, hash)
+	case "/subscription/preview":
+		return a.previewSchedule(w, r, c)
 	case "/subscription":
 		err = a.edit(r, &c)
 	case "/settings":

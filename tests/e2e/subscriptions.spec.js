@@ -27,7 +27,7 @@ test("trial converts only on its first paid date and cancellation stops renewals
   await field(page, "trial").check();
   await field(page, "amount").fill("120");
   await field(page, "cycle").selectOption("1-year");
-  await field(page, "anchor").fill("2040-01-31");
+  await field(page, "trial_end").fill("2040-01-31");
   await button(page, "Speichern").click();
   await expect(page.locator(".badge")).toHaveText("Testphase");
   await page.goto("/");
@@ -70,10 +70,8 @@ test("future price change, return to current price and correction", async ({ pag
   await row.click();
   await history.locator("summary").click();
   await expect(changes).toHaveCount(2);
-  await field(page, "amount").fill("11,00");
-  await field(page, "effective").fill("2038-01-01");
   await field(page, "amount").fill("12,99");
-  await expect(field(page, "effective")).toBeVisible();
+  await field(page, "effective").fill("");
   await button(page, "Speichern").click();
   await expect(page.locator("dialog")).toHaveCount(0);
   await row.click();
@@ -84,8 +82,8 @@ test("future price change, return to current price and correction", async ({ pag
 test("discounted recurring trial switches to regular price after trial duration", async ({ page }) => {
   await setup(page);
   await page.goto("/subscriptions?edit=new");
-  const anchor = await field(page, "anchor").inputValue();
-  const [y, m, d] = anchor.split("-").map(Number);
+  const since = await field(page, "since").inputValue();
+  const [y, m, d] = since.split("-").map(Number);
   const addMonths = (n) => {
     const last = new Date(Date.UTC(y, m - 1 + n + 1, 0));
     return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d, last.getUTCDate())))
@@ -97,6 +95,8 @@ test("discounted recurring trial switches to regular price after trial duration"
   await field(page, "name").fill("Audible");
   await field(page, "amount").fill("4,99");
   await field(page, "trial").check();
+  await expect(field(page, "trial_every")).toHaveValue("1");
+  await expect(field(page, "trial_end")).toHaveValue(addMonths(1));
   await field(page, "trial_amount").fill("0,99");
   await field(page, "trial_every").fill("3");
   await expect(field(page, "trial_end")).toHaveValue(regularStart);
@@ -130,8 +130,8 @@ test("discounted recurring trial switches to regular price after trial duration"
 test("one-time discounted trial bills once and converts on regular start date", async ({ page }) => {
   await setup(page);
   await page.goto("/subscriptions?edit=new");
-  const anchor = await field(page, "anchor").inputValue();
-  const [y, m, d] = anchor.split("-").map(Number);
+  const since = await field(page, "since").inputValue();
+  const [y, m, d] = since.split("-").map(Number);
   const addMonths = (n) => {
     const last = new Date(Date.UTC(y, m - 1 + n + 1, 0));
     return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d, last.getUTCDate())))
@@ -153,7 +153,7 @@ test("one-time discounted trial bills once and converts on regular start date", 
   await page.goto("/");
   await expect(page.locator(".hero .total")).toContainText("0,33");
 
-  await page.goto("/calendar?month=" + anchor.slice(0, 7));
+  await page.goto("/calendar?month=" + since.slice(0, 7));
   await expect(page.locator(".day a")).toContainText("0,99");
   await page.goto("/calendar?month=" + addMonths(1).slice(0, 7));
   await expect(page.locator(".day a")).toHaveCount(0);
@@ -161,4 +161,63 @@ test("one-time discounted trial bills once and converts on regular start date", 
   await expect(page.locator(".day a")).toHaveCount(0);
   await page.goto("/calendar?month=" + regularStart.slice(0, 7));
   await expect(page.locator(".day a")).toContainText("4,99");
+});
+
+test("past start date previews next payment, lists payment history and caps calendar lookback", async ({ page }) => {
+  await setup(page);
+  await page.goto("/subscriptions?edit=new");
+  const today = await field(page, "since").inputValue();
+  const [y, m, d] = today.split("-").map(Number);
+  const addMonths = (n) => {
+    const last = new Date(Date.UTC(y, m - 1 + n + 1, 0));
+    return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d, last.getUTCDate())))
+      .toISOString()
+      .slice(0, 10);
+  };
+  const fourMonthsAgo = addMonths(-4);
+  const twoMonthsStart = new Date(Date.UTC(y, m - 1 - 2, 1)).toISOString().slice(0, 10);
+  const beforeToday = Number(fourMonthsAgo.slice(8)) < d ? 5 : 4;
+
+  await field(page, "name").fill("Netflix");
+  await field(page, "amount").fill("12,99");
+  await field(page, "since").fill(fourMonthsAgo);
+  await expect(page.locator("#schedule-preview")).toContainText("Nächste Zahlung:");
+  await expect(page.locator("#schedule-preview")).toContainText(`${beforeToday} bisherige Zahlungen`);
+  await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await page.locator(".row").first().click();
+  const paymentHistory = page.locator("#payment-history");
+  await expect(paymentHistory.locator("summary")).toContainText("5 Zahlungen");
+  await expect(paymentHistory.locator("summary")).toContainText("64,95");
+  await paymentHistory.locator("summary").click();
+  await expect(paymentHistory.locator(".bar")).toHaveCount(5);
+
+  // Retroactively pin current price from two months ago and lower initial price from start date.
+  await page.locator("#edit input[name=amount]").fill("12,99");
+  await page.locator("#edit input[name=effective]").fill(twoMonthsStart);
+  await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await page.locator(".row").first().click();
+  await page.locator("#edit input[name=amount]").fill("9,99");
+  await page.locator("#edit input[name=effective]").fill(fourMonthsAgo);
+  await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await page.locator(".row").first().click();
+  await expect(page.locator("#payment-history summary")).toContainText("58,95");
+
+  // No "estimated" disclaimer on overview or statistics.
+  await page.goto("/");
+  await expect(page.getByText("geschätzte")).toHaveCount(0);
+  await page.goto("/stats");
+  await expect(page.getByText("geschätzte")).toHaveCount(0);
+
+  // Calendar stops at the 12-month lookback boundary.
+  const earliestMonth = new Date(Date.UTC(y, m - 1 - 11, 1)).toISOString().slice(0, 7);
+  await page.goto("/calendar?month=2020-01");
+  await expect(page.getByRole("button", { name: "Vorheriger Monat" })).toBeDisabled();
+  await page.goto("/calendar?month=" + earliestMonth);
+  await expect(page.getByRole("button", { name: "Vorheriger Monat" })).toBeDisabled();
 });

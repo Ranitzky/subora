@@ -68,13 +68,15 @@ if (panel) {
   const edit = $("#edit");
   if (edit) {
     const f = edit.elements;
+    const preview = $("#schedule-preview");
+    const today = preview?.dataset.today || "";
     const parseAmount = (v) => {
       const s = v.trim().replace(",", ".");
       return /^\d+(\.\d{1,2})?$/.test(s) ? Math.round(parseFloat(s) * 100) : 0;
     };
     const addPeriod = (iso, count, unit) => {
       const [y, m, d] = iso.split("-").map(Number);
-      if (!y || !m || !d || count < 1) return "";
+      if (!y || !m || !d) return "";
       let dt;
       if (unit === "day") dt = new Date(Date.UTC(y, m - 1, d + count));
       else if (unit === "week") dt = new Date(Date.UTC(y, m - 1, d + count * 7));
@@ -87,62 +89,97 @@ if (panel) {
     };
     const cycleUnit = () => (f.cycle.value === "custom" ? f.unit.value : f.cycle.value.split("-")[1]);
     let customTrialUnit = !!f.trial_end?.value;
+    const defaultTrialDuration = (since, unit) => {
+      if (!since) return 1;
+      for (let n = 1; n <= 365; n++) {
+        const end = addPeriod(since, n, unit);
+        if (end && end >= today && end > since) return n;
+      }
+      return 1;
+    };
     function syncTrialEnd() {
       if (!f.trial_every || !f.trial_end) return;
       const n = Number(f.trial_every.value);
-      if (Number.isInteger(n) && n >= 1 && n <= 365 && f.anchor.value) {
-        f.trial_end.value = addPeriod(f.anchor.value, n, f.trial_unit.value);
+      if (Number.isInteger(n) && n >= 1 && n <= 365 && f.since.value) {
+        f.trial_end.value = addPeriod(f.since.value, n, f.trial_unit.value);
       }
+    }
+    const scheduleFields = ["since", "cycle", "every", "unit", "anchor", "trial", "trial_amount", "trial_mode", "trial_every", "trial_unit", "trial_end"];
+    let previewTimer, previewRequest;
+    function updatePreview() {
+      clearTimeout(previewTimer);
+      previewRequest?.abort();
+      previewTimer = setTimeout(async () => {
+        const request = new AbortController();
+        previewRequest = request;
+        const data = new FormData(edit);
+        const body = new URLSearchParams();
+        for (const key of ["csrf", "id", ...scheduleFields]) {
+          if (data.has(key)) body.set(key, data.get(key));
+        }
+        try {
+          const response = await fetch("/subscription/preview", { method: "POST", body, signal: request.signal });
+          const text = response.ok ? await response.text() : "";
+          if (!request.signal.aborted) preview.textContent = text;
+        } catch {
+          if (!request.signal.aborted) preview.textContent = "";
+        }
+      }, 120);
     }
     function fields(e) {
       $("#custom").hidden = f.cycle.value !== "custom";
-      if (!f.trial) return;
-      const target = e?.target;
-      if (target === f.trial_unit) customTrialUnit = true;
-      if ((target === f.cycle || target === f.unit) && !customTrialUnit && f.trial_unit) {
-        f.trial_unit.value = cycleUnit();
+      if (f.since.value) {
+        if (f.effective) f.effective.min = f.since.value;
+        if (f.anchor) f.anchor.min = f.since.value > today ? f.since.value : today;
       }
-      if (target === f.trial_end && f.trial_every) {
-        f.trial_every.value = "";
-      }
-      if (
-        target === f.trial_every ||
-        target === f.trial_unit ||
-        target === f.anchor ||
-        target === f.cycle ||
-        target === f.unit
-      ) {
-        syncTrialEnd();
-      }
-      const on = f.trial.checked;
-      const paid = on && parseAmount(f.trial_amount.value) > 0;
-      const free = on && !paid;
-      $("#price-label").hidden = on;
-      $("#regular-price-label").hidden = !on;
-      if ($("#effective-wrap")) $("#effective-wrap").hidden = on;
-      $("#due-label").hidden = free;
-      $("#trial-label").hidden = !free;
-      $("#trial-fields").hidden = !on;
-      $("#trial-mode-wrap").hidden = !paid;
-      $("#trial-free-hint").hidden = paid;
-      $("#trial-paid").hidden = !paid;
-      f.trial_amount.disabled = !on;
-      f.trial_mode.disabled = !paid;
-      f.trial_every.disabled = !paid;
-      f.trial_unit.disabled = !paid;
-      f.trial_end.disabled = !paid;
-      f.trial_end.required = paid;
-      if (paid) {
-        if (f.trial_mode.value === "once" && f.id.value && f.since?.value) {
-          f.trial_end.min = addPeriod(f.since.value, 1, "day");
-        } else if (!f.id.value && !f.since?.value && f.anchor.value) {
-          f.trial_end.min = addPeriod(f.anchor.value, 1, "day");
-        } else {
-          f.trial_end.min = f.anchor.value;
+      if (f.trial) {
+        const target = e?.target;
+        if (target === f.trial_unit) customTrialUnit = true;
+        if ((target === f.cycle || target === f.unit) && !customTrialUnit && f.trial_unit) {
+          f.trial_unit.value = cycleUnit();
         }
-      } else {
-        f.trial_end.removeAttribute("min");
+        if (target === f.trial_end && f.trial_every) {
+          f.trial_every.value = "";
+        }
+        if ((target === f.trial || !target) && f.trial.checked && !f.trial_end.value) {
+          if (!f.trial_every.value) {
+            f.trial_every.value = String(defaultTrialDuration(f.since.value, f.trial_unit.value));
+          }
+          syncTrialEnd();
+        }
+        if (
+          target === f.trial_every ||
+          target === f.trial_unit ||
+          target === f.since ||
+          target === f.cycle ||
+          target === f.unit
+        ) {
+          syncTrialEnd();
+        }
+        const on = f.trial.checked;
+        const paid = on && parseAmount(f.trial_amount.value) > 0;
+        $("#price-label").hidden = on;
+        $("#regular-price-label").hidden = !on;
+        if ($("#effective-wrap")) $("#effective-wrap").hidden = on;
+        if ($("#anchor-wrap")) $("#anchor-wrap").hidden = on;
+        if (f.anchor) f.anchor.disabled = on;
+        $("#trial-fields").hidden = !on;
+        $("#trial-mode-wrap").hidden = !paid;
+        $("#trial-free-hint").hidden = paid;
+        f.trial_amount.disabled = !on;
+        f.trial_mode.disabled = !paid;
+        f.trial_every.disabled = !on;
+        f.trial_unit.disabled = !on;
+        f.trial_end.disabled = !on;
+        f.trial_end.required = on;
+        if (on && f.since.value) {
+          const minEnd = addPeriod(f.since.value, 1, "day");
+          f.trial_end.min = minEnd > today ? minEnd : today;
+        } else {
+          f.trial_end.removeAttribute("min");
+        }
       }
+      if (preview && scheduleFields.includes(e?.target.name)) updatePreview();
     }
     edit.addEventListener("input", fields);
     edit.addEventListener("change", fields);

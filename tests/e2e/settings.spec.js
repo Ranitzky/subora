@@ -2,11 +2,12 @@ const { test, expect, button, field, setup } = require("./fixtures");
 
 test("calendar navigation and immediate appearance settings", async ({ page }) => {
   await setup(page);
-  await page.goto("/calendar?month=2026-01");
+  const year = new Date().getUTCFullYear() + 1;
+  await page.goto(`/calendar?month=${year}-01`);
   await page.getByLabel("Vorheriger Monat").click();
-  await expect(page.locator("h2")).toHaveText("Dezember 2025");
+  await expect(page.locator("h2")).toHaveText(`Dezember ${year - 1}`);
   await page.getByLabel("Nächster Monat").click();
-  await expect(page.locator("h2")).toHaveText("Januar 2026");
+  await expect(page.locator("h2")).toHaveText(`Januar ${year}`);
   await page.getByLabel("Einstellungen").click();
   await page.getByText("Darstellung").click();
   await field(page, "language").selectOption("en");
