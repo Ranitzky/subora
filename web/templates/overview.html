@@ -2,7 +2,7 @@
 
 {{define "row"}}{{template "logo" .}}<span class="grow"><b>{{.Name}}</b><small>{{if .Plan}}{{.Plan}} · {{end}}{{interval .Subscription}}</small>
 </span>
-{{if ne .Status "active"}}<span class="badge">{{t .Status}}</span>{{end}}
+{{if ne .Status "active"}}<span class="badge {{.Status}}">{{t .Status}}</span>{{end}}
 <span class="right"><b>{{money .Due .Currency}}</b><small>{{short .Next}}</small>
 </span>{{end}}
 
@@ -86,8 +86,12 @@
       <h2>{{t "Next payments"}}</h2>
       <a href="/calendar" class="link">{{t "Calendar"}}{{template "icon" "arrow-right"}}</a>
     </div>
-    {{range .Upcoming}}
-    <a class="row" href="{{$.URL "edit" .ID}}">{{template "row" .}}</a>
+    {{if .Upcoming}}
+    <div class="rows">
+      {{range .Upcoming}}
+      <a class="row" href="{{$.URL "edit" .ID}}">{{template "row" .}}</a>
+      {{end}}
+    </div>
     {{else}}
     <p>{{t "No upcoming payments"}}</p>
     {{end}}
@@ -149,8 +153,12 @@
       <h2>{{t "Subscriptions"}} <span class="muted">{{.Matches}}</span></h2>
       <a href="/subscriptions" class="link">{{t "Reset filters"}}</a>
     </div>
-    {{range .Rows}}
-    <a class="row" href="{{$.URL "edit" .ID}}">{{template "row" .}}{{template "icon" "chevron-right"}}</a>
+    {{if .Rows}}
+    <div class="rows">
+      {{range .Rows}}
+      <a class="row" href="{{$.URL "edit" .ID}}">{{template "row" .}}{{template "icon" "chevron-right"}}</a>
+      {{end}}
+    </div>
     {{else}}
     <p>{{t "No matches"}}</p>
     {{end}}
@@ -240,9 +248,11 @@
   </section>
   <section class="box">
     <h2>{{t "Next payments"}}</h2>
-    {{range .Upcoming}}
-    <a class="row" href="{{$.URL "edit" .ID}}">{{template "row" .}}</a>
-    {{end}}
+    <div class="rows">
+      {{range .Upcoming}}
+      <a class="row" href="{{$.URL "edit" .ID}}">{{template "row" .}}</a>
+      {{end}}
+    </div>
   </section>
 </div>
 {{end}}{{end}}

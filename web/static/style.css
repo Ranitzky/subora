@@ -11,6 +11,7 @@
   --hover: #232932;
   --danger: #ff9191;
   --warn: #ffd08c;
+  --info: #8fc0ff;
   --ink: #11201e;
   --accent: #74e3be;
   --a: var(--accent);
@@ -53,6 +54,7 @@
   --a: color-mix(in srgb, var(--accent) 48%, #072622);
   --warn: #884500;
   --danger: #bf334f;
+  --info: #1d4ed8;
 }
 @media (prefers-color-scheme: light) {
   :root[data-theme="system"] {
@@ -68,6 +70,7 @@
     --a: color-mix(in srgb, var(--accent) 48%, #072622);
     --warn: #884500;
     --danger: #bf334f;
+    --info: #1d4ed8;
   }
 }
 * {
@@ -512,6 +515,55 @@ dialog {
   display: inline-flex;
   margin-top: 12px;
 }
+.rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 10px;
+  margin-top: 12px;
+}
+.rows:has(> .row > .badge) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+@media (min-width: 501px) {
+  .rows:has(> .row > .ico) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+  .rows:has(> .row > .badge):has(> .row > .ico) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  }
+}
+.rows > .row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+.rows > .row > .logo {
+  grid-column: 1;
+}
+.rows > .row > .grow {
+  grid-column: 2;
+}
+.rows:has(> .row > .badge) > .row:not(:has(> .badge)) > .grow {
+  grid-column: 2 / 4;
+}
+.rows > .row > .badge {
+  grid-column: 3;
+  justify-self: end;
+}
+.rows > .row > .right {
+  grid-column: 3;
+  justify-self: end;
+}
+.rows:has(> .row > .badge) > .row > .right {
+  grid-column: 4;
+}
+.rows > .row > .ico {
+  grid-column: 4;
+}
+.rows:has(> .row > .badge) > .row > .ico {
+  grid-column: 5;
+}
 .row {
   border-top: 1px solid var(--line);
   padding: 14px 0;
@@ -530,8 +582,8 @@ dialog {
   margin-top: 4px;
 }
 .row .right {
-  max-width: 40%;
-  overflow-wrap: anywhere;
+  flex: none;
+  white-space: nowrap;
 }
 .logo {
   width: 37px;
@@ -711,11 +763,27 @@ dialog {
   background: #252729;
 }
 .badge {
-  color: var(--a);
+  --c: var(--a);
+  color: var(--c);
   font-size: 0.74rem;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
   border-radius: 6px;
-  background: var(--tint);
-  padding: 4px 6px;
+  background: color-mix(in srgb, var(--c) 14%, var(--panel));
+  padding: 4px 7px;
+}
+.badge.trial {
+  --c: var(--info);
+}
+.badge.paused {
+  --c: var(--warn);
+}
+.badge.cancelled {
+  --c: var(--danger);
+}
+.badge.ended {
+  --c: var(--muted);
 }
 .donut {
   position: relative;
@@ -1063,12 +1131,11 @@ details[open] summary {
   .calendar .actions {
     width: 100%;
   }
-  .box .row {
-    flex-wrap: wrap;
-    gap: 8px;
+  .rows {
+    column-gap: 8px;
   }
-  .row .badge {
-    order: 5;
+  .box .row {
+    gap: 8px;
   }
   .row > .ico {
     display: none;
@@ -1267,6 +1334,10 @@ details[open] summary {
   .calendar-grid {
     gap: 6px;
   }
+  .rows {
+    column-gap: 14px;
+    margin-inline: -10px;
+  }
   .row {
     gap: 14px;
   }
@@ -1277,10 +1348,13 @@ details[open] summary {
     width: 41px;
     height: 41px;
   }
-  .box > .row {
-    margin-inline: -10px;
+  .box > .row,
+  .rows > .row {
     padding: 15px 10px;
     border-radius: 5px;
+  }
+  .box > .row {
+    margin-inline: -10px;
   }
   .day {
     padding: 8px;
