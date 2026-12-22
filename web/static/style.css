@@ -190,7 +190,6 @@ button,
 }
 button:hover,
 .square:hover,
-.menu a:hover,
 .row:hover,
 nav a:hover,
 .day a:hover {
@@ -1069,10 +1068,28 @@ details {
   gap: 0;
 }
 .menu a {
-  padding: 15px 4px;
+  position: relative;
+  isolation: isolate;
+  padding: 15px 12px;
   gap: 14px;
   font-weight: 550;
   border-bottom: 1px solid var(--line);
+}
+.menu a::before {
+  content: "";
+  position: absolute;
+  inset: 4px 0;
+  z-index: -1;
+  border-radius: 10px;
+  pointer-events: none;
+}
+.menu a:focus-visible::before {
+  background: var(--hover);
+}
+@media (hover: hover) {
+  .menu a:hover::before {
+    background: var(--hover);
+  }
 }
 .menu .ico {
   color: var(--muted);
