@@ -626,6 +626,7 @@ dialog {
   background: #f22;
 }
 .todoist,
+.timepage,
 .pocketcasts,
 .expressvpn,
 .raycast,
@@ -645,14 +646,17 @@ dialog {
 .crunchyroll,
 .cloudflare,
 .headspace,
-.audible {
+.audible,
+.amazon,
+.infuse {
   background: #d96b14;
 }
 .claude {
   background: #c96442;
 }
 .plex,
-.kagi {
+.kagi,
+.readly {
   background: #b87a00;
 }
 .spotify,
@@ -666,20 +670,23 @@ dialog {
 .shopify,
 .komoot,
 .hellofresh,
-.chess {
+.chess,
+.posteo {
   background: #4f8f29;
 }
 .grammarly,
 .n26,
 .surfshark,
-.perplexity {
+.perplexity,
+.wow {
   background: #14857c;
 }
 .jellyfin,
 .nextcloud,
 .homeassistant,
 .telegram,
-.wordpress {
+.wordpress,
+.hp {
   background: #0d7fb8;
 }
 .google,
@@ -700,7 +707,8 @@ dialog {
 .framer,
 .o2,
 .onepassword,
-.bitwarden {
+.bitwarden,
+.ticktick {
   background: #145fe4;
 }
 .paypal,
@@ -759,7 +767,9 @@ dialog {
 .peloton,
 .uber,
 .medium,
-.revolut {
+.revolut,
+.tripod,
+.notboring {
   background: #252729;
 }
 .badge {

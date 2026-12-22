@@ -332,13 +332,17 @@ var brands = map[string]string{
 	"crunchyroll":  "",
 	"dazn":         "",
 	"sky":          "",
+	"wow":          "",
 	"rtl":          "",
+	"amazon":       "",
 	"mubi":         "",
 	"audible":      "",
 	"deezer":       "",
 	"tidal":        "",
 	"soundcloud":   "",
 	"pocketcasts":  "",
+	"tripod":       "",
+	"infuse":       "",
 	"plex":         "",
 	"jellyfin":     "",
 	"twitch":       "",
@@ -377,6 +381,10 @@ var brands = map[string]string{
 	"notion":      "",
 	"obsidian":    "",
 	"todoist":     "",
+	"ticktick":    "",
+	"timepage":    "",
+	"notboring":   "",
+	"hp":          "",
 	"evernote":    "",
 	"trello":      "",
 	"linear":      "",
@@ -403,6 +411,7 @@ var brands = map[string]string{
 	"adguard":       "",
 	"tailscale":     "",
 	"tuta":          "",
+	"posteo":        "",
 	"homeassistant": "",
 	"unraid":        "",
 	// Learning, Fitness, News, Food & Mobility
@@ -416,6 +425,7 @@ var brands = map[string]string{
 	"deutschebahn": "",
 	"medium":       "",
 	"substack":     "",
+	"readly":       "",
 	"kagi":         "",
 	// Telecom, Finance & Social
 	"telekom":    "",
@@ -437,6 +447,7 @@ var brands = map[string]string{
 
 var brandAliases = map[string]string{
 	"1password":       "onepassword",
+	"amazonprime":     "amazon",
 	"americanexpress": "amex",
 	"anthropic":       "claude",
 	"bahn":            "deutschebahn",
@@ -447,9 +458,11 @@ var brandAliases = map[string]string{
 	"hbomax":          "hbo",
 	"magentatv":       "telekom",
 	"paramountplus":   "paramount",
+	"primevideo":      "amazon",
 	"psn":             "playstation",
 	"psplus":          "playstation",
 	"tutanota":        "tuta",
+	"wowtv":           "wow",
 }
 
 func matchBrand(name string) (string, string) {
