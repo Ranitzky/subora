@@ -992,6 +992,18 @@ func TestBrandIcons(t *testing.T) {
 		{"Ko-fi", "kofi", ""},
 		{"Chess.com Diamond", "chess", ""},
 		{"Tutanota", "tuta", ""},
+		{"Readly", "readly", ""},
+		{"Tripod", "tripod", ""},
+		{"WOW", "wow", ""},
+		{"Posteo", "posteo", ""},
+		{"HP Instant Ink", "hp", ""},
+		{"Infuse", "infuse", ""},
+		{"Timepage", "timepage", ""},
+		{"Amazon Prime", "amazon", ""},
+		{"Prime Video", "amazon", ""},
+		{"TickTick", "ticktick", ""},
+		{"Mullvad", "mullvad", ""},
+		{"Not Boring", "notboring", ""},
 		{"Unknown Local Gym", "", ""},
 	}
 	for _, tc := range cases {
