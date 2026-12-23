@@ -68,6 +68,25 @@ if (panel) {
   const edit = $("#edit");
   if (edit) {
     const f = edit.elements;
+    const startError = $("#start-error");
+    const startMinimum = f.since.min;
+    function showStartError() {
+      const message = f.since.validity.rangeUnderflow ? startError.dataset.tooEarly : f.since.validationMessage;
+      startError.hidden = !message;
+      startError.textContent = message;
+      if (message) f.since.setAttribute("aria-invalid", "true");
+      else f.since.removeAttribute("aria-invalid");
+    }
+    f.since.addEventListener("invalid", (event) => {
+      event.preventDefault();
+      showStartError();
+      f.since.focus({ preventScroll: true });
+      f.since.scrollIntoView({ block: "center" });
+    });
+    f.since.addEventListener("input", () => {
+      f.since.min = f.since.value === f.since.defaultValue ? startMinimum : f.since.dataset.minStart;
+      if (!startError.hidden) showStartError();
+    });
     const preview = $("#schedule-preview");
     const today = preview?.dataset.today || "";
     const parseAmount = (v) => {

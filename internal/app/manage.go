@@ -355,6 +355,8 @@ func readSubscription(r *http.Request, s *billing.Subscription, c *Config, today
 	return nil
 }
 
+func earliestStart(today billing.Day) billing.Day { return today.AddPeriod(-5, "year") }
+
 func readSchedule(r *http.Request, s *billing.Subscription, today billing.Day, creating bool) error {
 	cycle := field(r, "cycle")
 	var every int
@@ -375,7 +377,7 @@ func readSchedule(r *http.Request, s *billing.Subscription, today billing.Day, c
 	if !start.Valid() {
 		return errInput
 	}
-	if start < billing.HistoryStart(today) && (creating || start != s.Since) {
+	if start < earliestStart(today) && (creating || start != s.Since) {
 		return errInput
 	}
 

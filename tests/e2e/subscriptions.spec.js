@@ -163,6 +163,44 @@ test("one-time discounted trial bills once and converts on regular start date", 
   await expect(page.locator(".day a")).toContainText("4,99");
 });
 
+test("start date errors stay visible with More details open, and older subscriptions can be saved", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await setup(page);
+  await page.goto("/subscriptions?edit=new");
+  const since = field(page, "since");
+  const today = await since.inputValue();
+  const year = Number(today.slice(0, 4));
+  const details = page.locator("#edit details");
+  const error = page.locator("#start-error");
+  await field(page, "name").fill("PlayStation Plus");
+  await field(page, "amount").fill("2,91");
+  await details.locator("summary").click();
+  await since.fill(`${year - 6}-01-01`);
+  await button(page, "Speichern").click();
+  await expect(since).toBeFocused();
+  await expect(error).toBeInViewport();
+  await expect(error).toContainText("Wähle ein Startdatum");
+  await expect(details).toHaveAttribute("open", "");
+
+  await since.fill(`${year - 2}-01-01`);
+  await expect(error).toBeHidden();
+  await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await page.locator(".row").click();
+  await expect(since).toHaveValue(`${year - 2}-01-01`);
+  await field(page, "amount").fill("3,99");
+  await field(page, "effective").fill(today);
+  await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await page.locator(".row").click();
+  const history = page.locator("#price-history");
+  await history.locator("summary").click();
+  await expect(history.locator(".bar")).toHaveCount(1);
+  await expect(history.locator(".bar")).toContainText("3,99");
+  await expect(history.locator(".bar button")).toBeVisible();
+});
+
 test("past start date previews next payment, lists payment history and caps calendar lookback", async ({ page }) => {
   await setup(page);
   await page.goto("/subscriptions?edit=new");
