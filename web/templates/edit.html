@@ -27,9 +27,10 @@
       {{end}}
     </select>
     </label>
-    <label>{{t "Start date"}}<input type="date" required name="since" min="{{if and .ID (lt .Since $.MinStart)}}{{.Since}}{{else}}{{$.MinStart}}{{end}}" value="{{.Since}}">
+    <label>{{t "Start date"}}<input type="date" required name="since" min="{{if and .ID (lt .Since $.MinStart)}}{{.Since}}{{else}}{{$.MinStart}}{{end}}" data-min-start="{{$.MinStart}}" value="{{.Since}}" aria-describedby="start-error">
     </label>
   </div>
+  <small id="start-error" class="danger" role="alert" data-too-early="{{printf (t "Choose a start date on or after %s.") (date $.MinStart)}}" hidden></small>
   <div class="pair" id="custom">
     <label>{{t "Every"}}<input name="every" type="number" min="1" max="365" value="{{.Every}}">
     </label>
@@ -122,14 +123,20 @@
 {{end}}
 <details id="price-history">
   <summary>{{t "Price history"}}</summary>
-  {{if .PaidTrial}}
+  {{$shown := false}}
+  {{if and .PaidTrial (ge .Since $.HistoryStart)}}
+  {{$shown = true}}
   <div class="bar">
     <span class="grow">{{date .Since}} · {{t "trial"}}{{if .TrialOnce}} ({{t "One-time"}}){{end}}</span><b>{{money .TrialCents $.Focus.Currency}}</b>
   </div>
   {{end}}
   {{range $index, $price := .Prices}}
+  {{$from := .From}}
+  {{if and (not $index) $.Focus.PaidTrial}}{{$from = $.Focus.Trial}}{{end}}
+  {{if ge $from $.HistoryStart}}
+  {{$shown = true}}
   <div class="bar">
-    <span class="grow">{{if and (not $index) $.Focus.PaidTrial}}{{date $.Focus.Trial}}{{else}}{{date .From}}{{end}}</span><b>{{money .Cents $.Focus.Currency}}</b>
+    <span class="grow">{{date $from}}</span><b>{{money .Cents $.Focus.Currency}}</b>
     {{if $index}}
     <form action="/subscription" method="post">
       {{template "csrf" $}}
@@ -140,6 +147,8 @@
     {{end}}
   </div>
   {{end}}
+  {{end}}
+  {{if not $shown}}<p class="subtle">{{t "No price entries in the last 12 months."}}</p>{{end}}
 </details>
 <div class="stack section">
   <div class="bar">

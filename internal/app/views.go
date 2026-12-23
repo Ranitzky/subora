@@ -78,7 +78,7 @@ type view struct {
 	Config
 	Path, Screen, Title, CSRF, Version, Base, Panel, Back, Edit, NextPage, PrevPage string
 	Secure, Encrypted, Year, Update                                                 bool
-	Today, MinStart, OverrideNext                                                   billing.Day
+	Today, MinStart, HistoryStart, OverrideNext                                     billing.Day
 	Query                                                                           url.Values
 	Nav, Sections                                                                   []option
 	Devices                                                                         []device
@@ -189,7 +189,7 @@ func templates() (map[string]*template.Template, error) {
 
 func (a *App) newView(r *http.Request, c Config, stamp, screen string, secure bool) view {
 	today := billing.Date(c.now(a.now()))
-	v := view{Config: c, Path: r.URL.Path, Query: r.URL.Query(), Screen: screen, Secure: secure, CSRF: stamp, Today: today, MinStart: billing.HistoryStart(today), Version: Version, Update: c.Updates && c.Latest != "" && c.Latest != Version}
+	v := view{Config: c, Path: r.URL.Path, Query: r.URL.Query(), Screen: screen, Secure: secure, CSRF: stamp, Today: today, MinStart: earliestStart(today), HistoryStart: billing.HistoryStart(today), Version: Version, Update: c.Updates && c.Latest != "" && c.Latest != Version}
 	v.Nav = []option{
 		{"/", "Overview", "layout-dashboard"},
 		{"/subscriptions", "Subscriptions", "layers"},
@@ -609,7 +609,7 @@ func (v *view) populate(subs []billing.Subscription) error {
 				v.OverrideNext = v.Focus.Next
 			}
 		}
-		s.Occurrences(max(s.Since, v.MinStart), today.Add(1), func(day billing.Day, cents int64) bool {
+		s.Occurrences(max(s.Since, v.HistoryStart), today.Add(1), func(day billing.Day, cents int64) bool {
 			v.History = append(v.History, payment{Day: day, Cents: cents})
 			v.HistoryTotal += cents
 			if day < today {

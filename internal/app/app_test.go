@@ -788,14 +788,19 @@ func TestStartDateHistoryOverrideAndLookbackLimit(t *testing.T) {
 	a.now = func() time.Time { return time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC) }
 	c, _, _ := settings(a.db)
 
-	// Reject start date older than 12 months on creation.
+	// Reject start dates older than five years on creation, but accept the boundary.
 	req := httptest.NewRequest("POST", "/subscription", nil)
 	req.PostForm = url.Values{
 		"action": {"save"}, "name": {"TooOld"}, "amount": {"10,00"}, "currency": {"EUR"},
-		"cycle": {"1-month"}, "since": {"2025-12-19"},
+		"cycle": {"1-month"}, "since": {"2021-12-19"},
 	}
 	if err := a.edit(req, &c); err != errInput {
-		t.Fatalf("expected errInput for start date older than 12 months, got %v", err)
+		t.Fatalf("expected errInput for start date older than five years, got %v", err)
+	}
+	req.PostForm.Set("since", "2021-12-20")
+	preview := httptest.NewRecorder()
+	if err := a.previewSchedule(preview, req, c); err != nil || preview.Body.Len() == 0 {
+		t.Fatalf("five-year start date cannot be previewed: %q, %v", preview.Body.String(), err)
 	}
 
 	// Create monthly subscription started 5 months ago; all past payments are populated without gaps.
@@ -865,11 +870,11 @@ func TestStartDateHistoryOverrideAndLookbackLimit(t *testing.T) {
 		t.Fatalf("override broke history: next=%s override=%s history=%+v", v.Focus.Next, v.OverrideNext, v.History)
 	}
 
-	// Existing aged subscription (>12 months old) remains editable with unchanged start date, and history caps at 12 months.
+	// An existing start date older than five years remains editable, and payment history caps at 12 months.
 	aged := billing.Subscription{
-		ID: token(), Name: "Legacy", Currency: "EUR", Since: "2023-03-10", Created: "2023-03-10",
-		Anchor: "2023-03-10", First: "2023-03-10", Unit: "month", Every: 1,
-		Prices: []billing.Price{{From: "2023-03-10", Cents: 500}},
+		ID: token(), Name: "Legacy", Currency: "EUR", Since: "2020-03-10", Created: "2020-03-10",
+		Anchor: "2020-03-10", First: "2020-03-10", Unit: "month", Every: 1,
+		Prices: []billing.Price{{From: "2020-03-10", Cents: 500}},
 	}
 	if err := saveSub(a.db, aged); err != nil {
 		t.Fatal(err)
@@ -877,7 +882,7 @@ func TestStartDateHistoryOverrideAndLookbackLimit(t *testing.T) {
 	req = httptest.NewRequest("POST", "/subscription", nil)
 	req.PostForm = url.Values{
 		"id": {aged.ID}, "action": {"save"}, "name": {"Legacy Renamed"}, "amount": {"5,00"}, "currency": {"EUR"},
-		"cycle": {"1-month"}, "since": {"2023-03-10"},
+		"cycle": {"1-month"}, "since": {"2020-03-10"},
 	}
 	if err := a.edit(req, &c); err != nil {
 		t.Fatalf("aged subscription edit failed: %v", err)
@@ -885,10 +890,10 @@ func TestStartDateHistoryOverrideAndLookbackLimit(t *testing.T) {
 	req = httptest.NewRequest("POST", "/subscription", nil)
 	req.PostForm = url.Values{
 		"id": {aged.ID}, "action": {"save"}, "name": {"Legacy"}, "amount": {"5,00"}, "currency": {"EUR"},
-		"cycle": {"1-month"}, "since": {"2024-01-10"},
+		"cycle": {"1-month"}, "since": {"2021-01-10"},
 	}
 	if err := a.edit(req, &c); err != errInput {
-		t.Fatalf("expected errInput when changing start date to >12 months ago, got %v", err)
+		t.Fatalf("expected errInput when changing start date to more than five years ago, got %v", err)
 	}
 	subs, _ = loadSubscriptions(a.db)
 	v = a.newView(httptest.NewRequest("GET", "/subscriptions?edit="+aged.ID, nil), c, "", "app", false)
