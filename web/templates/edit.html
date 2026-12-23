@@ -67,7 +67,8 @@
       </select>
       </label>
     </div>
-    <label>{{t "Regular price from"}}<input type="date" name="trial_end" value="{{if gt .Trial $.Today}}{{.Trial}}{{end}}">
+    <label>{{t "Regular price from"}}<input type="date" name="trial_end" value="{{if gt .Trial $.Today}}{{.Trial}}{{end}}" aria-describedby="trial-end-error">
+      <small id="trial-end-error" class="danger" role="alert" data-too-early="{{t "Choose a date after the start date."}}" data-before-today="{{t "Choose today or a later date."}}" hidden></small>
     </label>
   </div>
   {{end}}

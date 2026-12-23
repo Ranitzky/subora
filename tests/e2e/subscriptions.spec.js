@@ -42,6 +42,53 @@ test("trial converts only on its first paid date and cancellation stops renewals
   await expect(page.locator(".badge")).toHaveText("Gekündigt");
 });
 
+test("a completed free trial can be recorded when adding a subscription", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await setup(page);
+  await page.goto("/subscriptions?edit=new");
+  const [year, month] = (await field(page, "since").inputValue()).split("-").map(Number);
+  const monthsAgo = (count) => new Date(Date.UTC(year, month - 1 - count, 1)).toISOString().slice(0, 10);
+
+  await field(page, "name").fill("Cookidoo");
+  await field(page, "amount").fill("60");
+  await field(page, "since").fill(monthsAgo(6));
+  await field(page, "trial").check();
+  await field(page, "trial_every").fill("4");
+  await expect(field(page, "trial_end")).toHaveValue(monthsAgo(2));
+  await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0, { timeout: 2000 });
+
+  await expect(page.locator(".row")).toContainText("Cookidoo");
+  await expect(page.locator(".badge")).toHaveCount(0);
+  await page.locator(".row").click();
+  const history = page.locator("#payment-history");
+  await expect(history.locator("summary")).toContainText("3 Zahlungen");
+  await history.locator("summary").click();
+  await expect(history.locator(".bar").first()).toContainText("60,00");
+  await expect(history.locator(".bar").last()).toContainText(`01.${monthsAgo(2).slice(5, 7)}.${monthsAgo(2).slice(0, 4)}`);
+});
+
+test("an invalid regular price date shows an inline error", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await setup(page);
+  await page.goto("/subscriptions?edit=new");
+  await field(page, "name").fill("Cookidoo");
+  await field(page, "amount").fill("60");
+  await field(page, "trial").check();
+  const regularStart = field(page, "trial_end");
+  const validDate = await regularStart.inputValue();
+  await regularStart.fill(await field(page, "since").inputValue());
+  await button(page, "Speichern").click();
+  const error = page.locator("#trial-end-error");
+  await expect(error).toBeInViewport({ timeout: 2000 });
+  await expect(error).toHaveText("Wähle ein Datum nach dem Startdatum.");
+  await expect(regularStart).toBeFocused();
+  await regularStart.fill(validDate);
+  await expect(error).toBeHidden();
+  await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+});
+
 test("future price change, return to current price and correction", async ({ page }) => {
   await setup(page);
   await add(page);

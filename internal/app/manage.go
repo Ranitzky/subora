@@ -437,7 +437,7 @@ func readSchedule(r *http.Request, s *billing.Subscription, today billing.Day, c
 		}
 		trialEnd = start.AddPeriod(n, tu)
 	}
-	if !trialEnd.Valid() || trialEnd < today || trialEnd <= start {
+	if !trialEnd.Valid() || trialEnd <= start || (!creating && trialEnd < today) {
 		return errInput
 	}
 
