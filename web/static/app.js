@@ -68,25 +68,36 @@ if (panel) {
   const edit = $("#edit");
   if (edit) {
     const f = edit.elements;
-    const startError = $("#start-error");
     const startMinimum = f.since.min;
-    function showStartError() {
-      const message = f.since.validity.rangeUnderflow ? startError.dataset.tooEarly : f.since.validationMessage;
-      startError.hidden = !message;
-      startError.textContent = message;
-      if (message) f.since.setAttribute("aria-invalid", "true");
-      else f.since.removeAttribute("aria-invalid");
+    function watchDateError(input, error, tooEarly = () => error.dataset.tooEarly) {
+      function showError() {
+        const message = input.validity.rangeUnderflow ? tooEarly() : input.validationMessage;
+        error.hidden = !message;
+        error.textContent = message;
+        if (message) input.setAttribute("aria-invalid", "true");
+        else input.removeAttribute("aria-invalid");
+      }
+      input.addEventListener("invalid", (event) => {
+        event.preventDefault();
+        showError();
+        if (input === edit.querySelector(":invalid")) {
+          input.focus({ preventScroll: true });
+          input.scrollIntoView({ block: "center" });
+        }
+      });
+      return () => {
+        if (!error.hidden) showError();
+      };
     }
-    f.since.addEventListener("invalid", (event) => {
-      event.preventDefault();
-      showStartError();
-      f.since.focus({ preventScroll: true });
-      f.since.scrollIntoView({ block: "center" });
-    });
+    const refreshStartError = watchDateError(f.since, $("#start-error"));
     f.since.addEventListener("input", () => {
       f.since.min = f.since.value === f.since.defaultValue ? startMinimum : f.since.dataset.minStart;
-      if (!startError.hidden) showStartError();
+      refreshStartError();
     });
+    const trialEndError = $("#trial-end-error");
+    const refreshTrialEndError = f.trial_end && watchDateError(f.trial_end, trialEndError, () =>
+      f.trial_end.value <= f.since.value ? trialEndError.dataset.tooEarly : trialEndError.dataset.beforeToday,
+    );
     const preview = $("#schedule-preview");
     const today = preview?.dataset.today || "";
     const parseAmount = (v) => {
@@ -193,10 +204,11 @@ if (panel) {
         f.trial_end.required = on;
         if (on && f.since.value) {
           const minEnd = addPeriod(f.since.value, 1, "day");
-          f.trial_end.min = minEnd > today ? minEnd : today;
+          f.trial_end.min = f.id.value && minEnd < today ? today : minEnd;
         } else {
           f.trial_end.removeAttribute("min");
         }
+        refreshTrialEndError();
       }
       if (preview && scheduleFields.includes(e?.target.name)) updatePreview();
     }
