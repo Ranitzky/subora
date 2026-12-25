@@ -614,7 +614,8 @@ dialog {
 .backblaze,
 .deutschebahn,
 .vodafone,
-.mastercard {
+.mastercard,
+.humblebundle {
   background: #d51929;
 }
 .applemusic {
@@ -759,6 +760,7 @@ dialog {
 .steam,
 .ubisoft,
 .cursor,
+.openai,
 .elevenlabs,
 .jetbrains,
 .vercel,
