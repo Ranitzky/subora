@@ -43,13 +43,8 @@ func reminders(subs []billing.Subscription, c Config, now time.Time) []notice {
 		if s.Trial != "" {
 			trialDue = s.Next(s.Trial)
 		}
-		s.Occurrences(today, today.Add(horizon+1), func(d billing.Day, price int64) bool {
-			leads := payments
-			label := choose(c.Language, "Payment", "Zahlung")
-			if trialDue != "" && d == trialDue {
-				leads = trials
-				label = choose(c.Language, "Trial ends", "Testphase endet")
-			}
+		periodEnds := map[billing.Day]bool{}
+		dueLead := func(d billing.Day, leads []int) int {
 			lead := 366
 			for _, n := range leads {
 				at := d.Add(-n)
@@ -57,6 +52,45 @@ func reminders(subs []billing.Subscription, c Config, now time.Time) []notice {
 					lead = min(lead, n)
 				}
 			}
+			return lead
+		}
+		periodEndLabel := func(free bool) string {
+			if free {
+				return choose(c.Language, "Free period ends", "Kostenloser Zeitraum endet")
+			}
+			return choose(c.Language, "Discounted period ends", "Rabattzeitraum endet")
+		}
+		endLeads := trials
+		if len(endLeads) == 0 {
+			endLeads = payments
+		}
+		for _, p := range s.Periods {
+			if next, ok := s.PeriodAt(p.Until); ok && next.Cents == 0 {
+				continue
+			}
+			if p.Until >= today && s.Next(p.Until) == p.Until {
+				periodEnds[p.Until] = p.Cents == 0
+				continue
+			}
+			if p.Until >= today && p.Until < today.Add(horizon+1) {
+				if lead := dueLead(p.Until, endLeads); lead != 366 && (p.Until.Add(-lead) >= s.Created || p.From >= s.Created) {
+					text := fmt.Sprintf("%s · %s · %s", s.Name, periodEndLabel(p.Cents == 0), dateLabel(c.Language, p.Until))
+					key := fmt.Sprintf("%s/%s/%d", s.ID, p.Until, lead)
+					result = append(result, notice{key, text, s.ID})
+				}
+			}
+		}
+		s.Occurrences(today, today.Add(horizon+1), func(d billing.Day, price int64) bool {
+			leads := payments
+			label := choose(c.Language, "Payment", "Zahlung")
+			if trialDue != "" && d == trialDue {
+				leads = trials
+				label = choose(c.Language, "Trial ends", "Testphase endet")
+			} else if isFree, ok := periodEnds[d]; ok {
+				leads = endLeads
+				label = periodEndLabel(isFree)
+			}
+			lead := dueLead(d, leads)
 			if lead == 366 {
 				return true
 			}

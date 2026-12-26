@@ -784,7 +784,11 @@ dialog {
   background: color-mix(in srgb, var(--c) 14%, var(--panel));
   padding: 4px 7px;
 }
-.badge.trial {
+.badge.free {
+  --c: var(--a);
+}
+.badge.trial,
+.badge.discounted {
   --c: var(--info);
 }
 .badge.paused {
@@ -1105,8 +1109,15 @@ details[open] summary {
   margin-bottom: 14px;
 }
 #payment-history .bar,
-#price-history .bar {
+#price-history .bar,
+#active-periods .bar,
+#past-periods .bar {
   padding: 5px 0;
+}
+#past-periods {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 .swatch {
   --dot: var(--accent);

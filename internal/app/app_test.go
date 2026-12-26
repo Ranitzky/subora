@@ -1100,3 +1100,198 @@ func TestRecurringTrialStartsRegularCadenceOnSelectedDate(t *testing.T) {
 		}
 	}
 }
+
+func TestFreeAndDiscountedPeriodsApp(t *testing.T) {
+	a := testApp(t, true)
+	a.now = func() time.Time { return time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC) }
+	c, _, _ := settings(a.db)
+	c.Due = "3"
+	c.Trials = "7"
+	if err := saveConfig(a.db, c); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create Humble Choice (9.99/mo on 1st) and ChatGPT Plus (20.00/mo on 10th).
+	for _, form := range []url.Values{
+		{"action": {"save"}, "name": {"Humble Choice"}, "amount": {"9,99"}, "currency": {"EUR"}, "cycle": {"1-month"}, "since": {"2026-01-01"}},
+		{"action": {"save"}, "name": {"ChatGPT Plus"}, "amount": {"20,00"}, "currency": {"EUR"}, "cycle": {"1-month"}, "since": {"2026-01-10"}},
+	} {
+		req := httptest.NewRequest("POST", "/subscription", nil)
+		req.PostForm = form
+		if err := a.edit(req, &c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	subs, err := loadSubscriptions(a.db)
+	if err != nil || len(subs) != 2 {
+		t.Fatal(err, subs)
+	}
+	humble, gpt := subs[0], subs[1]
+
+	// Skip February on Humble Choice without cancelling.
+	req := httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"id": {humble.ID}, "action": {"add-period"},
+		"period_from": {"2026-02-01"}, "period_every": {"1"}, "period_unit": {"month"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	// Add a 2-month 50% discount on ChatGPT Plus starting Feb 10.
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{
+		"id": {gpt.ID}, "action": {"add-period"},
+		"period_amount": {"10,00"}, "period_mode": {"recurring"},
+		"period_from": {"2026-02-10"}, "period_until": {"2026-04-10"},
+	}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+
+	// Check view in February (during both periods).
+	a.now = func() time.Time { return time.Date(2026, 2, 12, 10, 0, 0, 0, time.UTC) }
+	subs, _ = loadSubscriptions(a.db)
+	v := a.newView(httptest.NewRequest("GET", "/", nil), c, "", "app", false)
+	if err := v.populate(subs); err != nil {
+		t.Fatal(err)
+	}
+	if v.Total != 1000 || v.Expected != 1000 || v.Remaining != 0 || v.Active != 1 || v.Paying != 1 {
+		t.Fatalf("unexpected Feb dashboard: total=%d expected=%d remaining=%d active=%d paying=%d", v.Total, v.Expected, v.Remaining, v.Active, v.Paying)
+	}
+
+	// Verify status filters ("free", "discounted", "active") and rendered edit dialog.
+	for status, wantCount := range map[string]int{"free": 1, "discounted": 1, "active": 1} {
+		fv := a.newView(httptest.NewRequest("GET", "/subscriptions?status="+status, nil), c, "", "app", false)
+		if err := fv.populate(subs); err != nil {
+			t.Fatal(err)
+		}
+		if len(fv.Rows) != wantCount {
+			t.Fatalf("status=%s got %d rows, want %d", status, len(fv.Rows), wantCount)
+		}
+	}
+	h := a.Handler()
+	if body := requestForm(h, "GET", "/subscriptions?edit="+humble.ID, nil, nil).Body.String(); !strings.Contains(body, "Kostenlos · Regulär ab 01.03.2026") {
+		t.Fatalf("missing active free period heading")
+	}
+	if body := requestForm(h, "GET", "/subscriptions?edit="+gpt.ID, nil, nil).Body.String(); !strings.Contains(body, "Aktiv · Rabattiert · Regulär ab 10.04.2026") || !strings.Contains(body, `value="20,00"`) {
+		t.Fatalf("missing active discount heading or regular price")
+	}
+
+	// Reminders notify before free/discounted period ends, and fall back to Due if Trials is off.
+	freeEnd := reminders(subs, c, time.Date(2026, 2, 22, 10, 0, 0, 0, time.UTC))
+	if len(freeEnd) != 1 || !strings.Contains(freeEnd[0].Text, "Kostenloser Zeitraum endet") || !strings.Contains(freeEnd[0].Text, "9,99") {
+		t.Fatalf("unexpected free-period-end reminder: %+v", freeEnd)
+	}
+	cNoTrials := c
+	cNoTrials.Trials = "off"
+	freeEndFallback := reminders(subs, cNoTrials, time.Date(2026, 2, 26, 10, 0, 0, 0, time.UTC))
+	if len(freeEndFallback) != 1 || !strings.Contains(freeEndFallback[0].Text, "Kostenloser Zeitraum endet") {
+		t.Fatalf("expected Due fallback when Trials=off, got %+v", freeEndFallback)
+	}
+	discEnd := reminders(subs, c, time.Date(2026, 4, 3, 10, 0, 0, 0, time.UTC))
+	if len(discEnd) != 1 || !strings.Contains(discEnd[0].Text, "Rabattzeitraum endet") || !strings.Contains(discEnd[0].Text, "20,00") {
+		t.Fatalf("unexpected discount-end reminder: %+v", discEnd)
+	}
+
+	// In March, Humble Choice has resumed automatically and Feb period moves to PastPeriods.
+	a.now = func() time.Time { return time.Date(2026, 3, 5, 10, 0, 0, 0, time.UTC) }
+	vEdit := a.newView(httptest.NewRequest("GET", "/subscriptions?edit="+humble.ID, nil), c, "", "app", false)
+	if err := vEdit.populate(subs); err != nil {
+		t.Fatal(err)
+	}
+	if vEdit.Focus.Status != "active" || vEdit.Focus.Next != "2026-04-01" || len(vEdit.PastPeriods) != 1 || len(vEdit.UpcomingPeriods) != 0 {
+		t.Fatalf("unexpected March edit view: status=%s next=%s past=%v upcoming=%v", vEdit.Focus.Status, vEdit.Focus.Next, vEdit.PastPeriods, vEdit.UpcomingPeriods)
+	}
+	if len(vEdit.History) != 2 || vEdit.HistoryTotal != 2*999 {
+		t.Fatalf("expected 2 payments (Jan+Mar), got %+v", vEdit.History)
+	}
+
+	// Backup/restore and CSV export/import round-trip free status, regular price for discounted subs, and Periods.
+	a.now = func() time.Time { return time.Date(2026, 2, 12, 10, 0, 0, 0, time.UTC) }
+	csvRec := httptest.NewRecorder()
+	if err := a.exportCSV(csvRec, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(csvRec.Body.String(), ",9.99,EUR,2026-03-01,") || !strings.Contains(csvRec.Body.String(), ",free,") {
+		t.Fatalf("unexpected free CSV export: %s", csvRec.Body.String())
+	}
+	if !strings.Contains(csvRec.Body.String(), ",20.00,EUR,2026-03-10,") {
+		t.Fatalf("expected discounted sub to export regular price 20.00, got: %s", csvRec.Body.String())
+	}
+	parsed, err := parseCSV(csvRec.Body.Bytes(), nil, c, "2026-02-12", nil)
+	if err != nil || parsed.Count != 2 || parsed.Lines[0].Sub.Status("2026-02-12") != "free" || parsed.Lines[0].Sub.Next("2026-02-12") != "2026-03-01" || parsed.Lines[1].Sub.RegularPriceAt("2026-02-12") != 2000 {
+		t.Fatalf("unexpected CSV re-import: err=%v lines=%+v", err, parsed.Lines)
+	}
+	// CSV import with status=free and missing next date keeps free status until next regular billing date.
+	freeNoNext, err := parseCSV([]byte("name,price,since,status,cycle\nHumble,9.99,2026-01-01,free,monthly"), nil, c, "2026-02-12", nil)
+	if err != nil || freeNoNext.Count != 1 || freeNoNext.Lines[0].Sub.Status("2026-02-12") != "free" || freeNoNext.Lines[0].Sub.Next("2026-02-12") != "2026-03-01" {
+		t.Fatalf("unexpected free-without-next CSV import: err=%v lines=%+v", err, freeNoNext.Lines)
+	}
+	archiveRaw, err := a.archive("backup-pass-long")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.restore(archiveRaw, "backup-pass-long"); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := getSub(a.db, gpt.ID)
+	if err != nil || len(restored.Periods) != 1 || restored.Periods[0].Cents != 1000 {
+		t.Fatalf("backup lost periods: %+v (%v)", restored, err)
+	}
+
+	// Non-aligned period end notifies at p.Until rather than waiting for the next cadence payment.
+	nonAligned := billing.Subscription{
+		ID: token(), Name: "NonAligned", Currency: "EUR", Since: "2026-01-01", Created: "2026-01-01",
+		Anchor: "2026-01-01", First: "2026-01-01", Unit: "month", Every: 1,
+		Prices:  []billing.Price{{From: "2026-01-01", Cents: 999}},
+		Periods: []billing.Period{{From: "2026-02-01", Until: "2026-02-15"}},
+	}
+	midFeb := reminders([]billing.Subscription{nonAligned}, c, time.Date(2026, 2, 8, 10, 0, 0, 0, time.UTC))
+	if len(midFeb) != 1 || !strings.Contains(midFeb[0].Text, "Kostenloser Zeitraum endet · 15.02.2026") {
+		t.Fatalf("expected non-aligned period-end reminder on Feb 15, got %+v", midFeb)
+	}
+
+	// Cancelled subscription with an active free/discounted period shows period status in edit view and rejects periods extending past End.
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{"id": {gpt.ID}, "action": {"cancel"}, "end": {"2026-04-09"}}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	if body := requestForm(h, "GET", "/subscriptions?edit="+gpt.ID, nil, nil).Body.String(); !strings.Contains(body, "Gekündigt · 09.04.2026 · Rabattiert") || strings.Contains(body, "Regulär ab 10.04.2026") {
+		t.Fatalf("unexpected cancelled+discounted heading in edit dialog")
+	}
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{"id": {gpt.ID}, "action": {"add-period"}, "period_from": {"2026-04-09"}, "period_until": {"2026-04-11"}}
+	if err := a.edit(req, &c); err != errInput {
+		t.Fatalf("expected errInput for period extending past End, got %v", err)
+	}
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{"id": {gpt.ID}, "action": {"resume"}}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+
+	// Remove period and reject malformed period forms.
+	req = httptest.NewRequest("POST", "/subscription", nil)
+	req.PostForm = url.Values{"id": {humble.ID}, "action": {"remove-period"}, "from": {"2026-02-01"}}
+	if err := a.edit(req, &c); err != nil {
+		t.Fatal(err)
+	}
+	humbleAfter, _ := getSub(a.db, humble.ID)
+	if len(humbleAfter.Periods) != 0 {
+		t.Fatalf("period not removed: %+v", humbleAfter.Periods)
+	}
+	for _, bad := range []url.Values{
+		{"id": {humble.ID}, "action": {"add-period"}, "period_from": {"2025-12-01"}, "period_until": {"2026-01-01"}},
+		{"id": {humble.ID}, "action": {"add-period"}, "period_from": {"2026-02-01"}, "period_until": {"2026-02-01"}},
+		{"id": {gpt.ID}, "action": {"add-period"}, "period_from": {"2026-03-01"}, "period_until": {"2026-05-01"}},
+		{"id": {humble.ID}, "action": {"add-period"}, "period_from": {"2026-02-01"}, "period_until": {"2026-03-01"}, "period_amount": {"5,00"}, "period_mode": {"bad"}},
+		{"id": {humble.ID}, "action": {"remove-period"}, "from": {"2026-02-01"}},
+	} {
+		req = httptest.NewRequest("POST", "/subscription", nil)
+		req.PostForm = bad
+		if err := a.edit(req, &c); err != errInput {
+			t.Fatalf("expected errInput for %v, got %v", bad, err)
+		}
+	}
+}

@@ -153,14 +153,14 @@
 </details>
 <div class="stack section">
   <div class="bar">
-    <h3>{{t .Status}}{{if .End}} · {{date .End}}{{end}}</h3>
+    <h3>{{t .Status}}{{if .End}} · {{date .End}}{{end}}{{if $.ActivePeriod}}{{if $.ActivePeriod.Cents}} · {{t "discounted"}}{{else if .End}} · {{t "free"}}{{end}}{{if not .End}} · {{t "Regular from"}} {{date $.ActivePeriod.Until}}{{end}}{{end}}</h3>
     {{if .Manage}}
     <a class="link" href="{{.Manage}}" target="_blank" rel="noopener noreferrer">{{t "Manage service"}}{{template "icon" "external-link"}}</a>
     {{end}}
   </div>
   <form class="actions" action="/subscription" method="post">
     {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
-    {{if or (eq .Status "active") (eq .Status "trial")}}
+    {{if or (eq .Status "active") (eq .Status "trial") (eq .Status "free")}}
     <button name="action" value="pause">{{template "icon" "pause"}}{{t "Pause"}}</button>
     {{else}}
     <button name="action" value="resume">{{template "icon" "circle-play"}}{{t "Reactivate"}}</button>
@@ -170,6 +170,80 @@
     {{end}}
     <button class="danger" name="action" value="delete" data-confirm="{{t "Delete permanently?"}}">{{template "icon" "trash-2"}}{{t "Delete"}}</button>
   </form>
+  {{if $.UpcomingPeriods}}
+  <div id="active-periods">
+    {{range $.UpcomingPeriods}}
+    <div class="bar">
+      <span class="grow">{{date .From}} – {{date .Until}} · {{if .Cents}}{{money .Cents $.Focus.Currency}}{{if .Once}} ({{t "One-time"}}){{end}}{{else}}{{t "free"}}{{end}}</span>
+      <form action="/subscription" method="post">
+        {{template "csrf" $}}
+        <input type="hidden" name="id" value="{{$.Focus.ID}}">
+        <input type="hidden" name="from" value="{{.From}}">
+        <button class="square danger" name="action" value="remove-period" data-confirm="{{t "Remove this period?"}}" aria-label="{{t "Remove period"}} · {{date .From}}">{{template "icon" "trash-2"}}</button>
+      </form>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+  {{if or (ne .Status "ended") $.PastPeriods}}
+  <details id="periods">
+    <summary>{{t "Free or discounted period"}}</summary>
+    {{if ne .Status "ended"}}
+    <form method="post" action="/subscription" id="period-form" class="stack">
+      {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
+      <input type="hidden" name="action" value="add-period">
+      <div class="pair">
+        <label>{{t "Period price"}}<input name="period_amount" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}">
+        </label>
+        <label id="period-mode-wrap" hidden>{{t "Billing"}}
+        <select name="period_mode" disabled>
+          <option value="recurring">{{t "Per interval"}}</option>
+          <option value="once">{{t "One-time"}}</option>
+        </select>
+        </label>
+      </div>
+      <small id="period-free-hint">{{t "Leave blank or 0 to skip payments."}}</small>
+      <div class="pair">
+        <label>{{t "Duration"}}<input name="period_every" type="number" min="1" max="365" value="{{$.DefaultPeriodEvery}}">
+        </label>
+        <label>{{t "Unit"}}
+        <select name="period_unit">
+          {{range $.Units}}<option value="{{.}}" {{if eq $.DefaultPeriodUnit .}}selected{{end}}>{{t (printf "%ss" .)}}</option>
+          {{end}}
+        </select>
+        </label>
+      </div>
+      <div class="pair">
+        <label>{{t "Start date"}}<input type="date" name="period_from" required min="{{$.PeriodMinStart}}"{{if .End}} max="{{.End}}"{{end}} value="{{$.DefaultPeriodFrom}}" aria-describedby="period-from-error">
+        </label>
+        <label>{{t "Regular from"}}<input type="date" name="period_until" required{{if $.PeriodMaxEnd}} max="{{$.PeriodMaxEnd}}"{{end}} value="{{$.DefaultPeriodUntil}}" aria-describedby="period-until-error">
+        </label>
+      </div>
+      <small id="period-from-error" class="danger" role="alert" data-too-early="{{printf (t "Choose a date on or after %s.") (date $.PeriodMinStart)}}" hidden></small>
+      <small id="period-until-error" class="danger" role="alert" data-too-early="{{t "Choose a date after the start date."}}" hidden></small>
+      <label class="choice"><input type="checkbox" name="period_shift" value="1" {{if $.DefaultPeriodShift}}checked{{end}}>
+      {{t "Shift next billing date to this date"}}</label>
+      <button>{{template "icon" "plus"}}{{t "Add period"}}</button>
+    </form>
+    {{end}}
+    {{if $.PastPeriods}}
+    <div class="stack" id="past-periods">
+      <small>{{t "Past periods"}}</small>
+      {{range $.PastPeriods}}
+      <div class="bar">
+        <span class="grow">{{date .From}} – {{date .Until}} · {{if .Cents}}{{money .Cents $.Focus.Currency}}{{if .Once}} ({{t "One-time"}}){{end}}{{else}}{{t "free"}}{{end}}</span>
+        <form action="/subscription" method="post">
+          {{template "csrf" $}}
+          <input type="hidden" name="id" value="{{$.Focus.ID}}">
+          <input type="hidden" name="from" value="{{.From}}">
+          <button class="square danger" name="action" value="remove-period" data-confirm="{{t "Remove this period?"}}" aria-label="{{t "Remove period"}} · {{date .From}}">{{template "icon" "trash-2"}}</button>
+        </form>
+      </div>
+      {{end}}
+    </div>
+    {{end}}
+  </details>
+  {{end}}
   {{if ne .Status "ended"}}
   <details>
     <summary>{{t "Mark as cancelled"}}</summary>
