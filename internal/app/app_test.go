@@ -1295,3 +1295,140 @@ func TestFreeAndDiscountedPeriodsApp(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultCancellationEnd(t *testing.T) {
+	a := testApp(t, true)
+	a.now = func() time.Time { return time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC) }
+	today := billing.Day("2026-12-26")
+
+	cases := []struct {
+		name      string
+		sub       billing.Subscription
+		wantValue billing.Day
+	}{
+		{
+			name: "yearly mid-term",
+			sub: billing.Subscription{
+				Name: "Not Boring", Since: "2026-06-29", Created: "2026-06-29",
+				Anchor: "2026-06-29", First: "2026-06-29", Every: 1, Unit: "year",
+				Currency: "EUR", Prices: []billing.Price{{From: "2026-06-29", Cents: 3499}},
+			},
+			wantValue: "2027-06-28",
+		},
+		{
+			name: "yearly started today",
+			sub: billing.Subscription{
+				Name: "Annual Today", Since: today, Created: today,
+				Anchor: today, First: today, Every: 1, Unit: "year",
+				Currency: "EUR", Prices: []billing.Price{{From: today, Cents: 5000}},
+			},
+			wantValue: "2027-12-25",
+		},
+		{
+			name: "daily started today",
+			sub: billing.Subscription{
+				Name: "Daily Today", Since: today, Created: today,
+				Anchor: today, First: today, Every: 1, Unit: "day",
+				Currency: "EUR", Prices: []billing.Price{{From: today, Cents: 100}},
+			},
+			wantValue: today,
+		},
+		{
+			name: "free trial",
+			sub: billing.Subscription{
+				Name: "Free Trial", Since: "2026-12-20", Created: "2026-12-20",
+				Anchor: "2027-01-20", First: "2027-01-20", Trial: "2027-01-20",
+				Every: 1, Unit: "year", Currency: "EUR",
+				Prices: []billing.Price{{From: "2026-12-20", Cents: 6000}},
+			},
+			wantValue: "2027-01-19",
+		},
+		{
+			name: "one-time paid trial starting today",
+			sub: billing.Subscription{
+				Name: "Paid Trial", Since: today, Created: today,
+				Anchor: "2027-03-26", First: "2027-03-26", Trial: "2027-03-26",
+				TrialCents: 99, TrialOnce: true, Every: 1, Unit: "month", Currency: "EUR",
+				Prices: []billing.Price{{From: today, Cents: 999}},
+			},
+			wantValue: "2027-03-25",
+		},
+		{
+			name: "recurring paid trial",
+			sub: billing.Subscription{
+				Name: "Recurring Trial", Since: "2026-12-10", Created: "2026-12-10",
+				Anchor: "2026-12-10", First: "2026-12-10", Trial: "2027-03-10",
+				TrialCents: 99, TrialTransition: true, Every: 1, Unit: "month", Currency: "EUR",
+				Prices: []billing.Price{{From: "2026-12-10", Cents: 499}},
+			},
+			wantValue: "2027-01-09",
+		},
+		{
+			name: "overridden next payment anchor",
+			sub: billing.Subscription{
+				Name: "Shifted Annual", Since: "2026-06-29", Created: "2026-06-29",
+				Anchor: "2027-08-15", First: "2027-08-15", Every: 1, Unit: "year", Currency: "EUR",
+				Prices: []billing.Price{{From: "2026-06-29", Cents: 3499}},
+			},
+			wantValue: "2027-08-14",
+		},
+		{
+			name: "active free period",
+			sub: billing.Subscription{
+				Name: "Free Period", Since: "2026-11-26", Created: "2026-11-26",
+				Anchor: "2026-11-26", First: "2026-11-26", Every: 1, Unit: "month", Currency: "EUR",
+				Prices:  []billing.Price{{From: "2026-11-26", Cents: 999}},
+				Periods: []billing.Period{{From: today, Until: "2027-02-26"}},
+			},
+			wantValue: "2027-02-25",
+		},
+		{
+			name: "future start date",
+			sub: billing.Subscription{
+				Name: "Future Yearly", Since: "2027-02-01", Created: today,
+				Anchor: "2027-02-01", First: "2027-02-01", Every: 1, Unit: "year",
+				Currency: "EUR", Prices: []billing.Price{{From: "2027-02-01", Cents: 2000}},
+			},
+			wantValue: "2028-01-31",
+		},
+		{
+			name: "paused",
+			sub: billing.Subscription{
+				Name: "Paused", Since: "2026-06-01", Created: "2026-06-01",
+				Anchor: "2026-06-01", First: "2026-06-01", Every: 1, Unit: "year",
+				Currency: "EUR", Prices: []billing.Price{{From: "2026-06-01", Cents: 2000}},
+				Pauses: []billing.Pause{{From: today}},
+			},
+			wantValue: "",
+		},
+		{
+			name: "already cancelled keeps saved end",
+			sub: billing.Subscription{
+				Name: "Cancelled", Since: "2026-06-29", Created: "2026-06-29",
+				Anchor: "2026-06-29", First: "2026-06-29", Every: 1, Unit: "year",
+				End: "2027-03-15", Pauses: []billing.Pause{{From: today}},
+				Currency: "EUR", Prices: []billing.Price{{From: "2026-06-29", Cents: 3499}},
+			},
+			wantValue: "2027-03-15",
+		},
+	}
+
+	h := a.Handler()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := tc.sub
+			s.ID = token()
+			if err := saveSub(a.db, s); err != nil {
+				t.Fatal(err)
+			}
+			w := requestForm(h, "GET", "/subscriptions?edit="+s.ID, nil, nil)
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d", w.Code)
+			}
+			wantAttr := fmt.Sprintf(`<input type="date" name="end" required value="%s">`, tc.wantValue)
+			if !strings.Contains(w.Body.String(), wantAttr) {
+				t.Fatalf("missing %s in edit response", wantAttr)
+			}
+		})
+	}
+}

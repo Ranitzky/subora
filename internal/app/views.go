@@ -79,7 +79,7 @@ type view struct {
 	Config
 	Path, Screen, Title, CSRF, Version, Base, Panel, Back, Edit, NextPage, PrevPage string
 	Secure, Encrypted, Year, Update                                                 bool
-	Today, MinStart, HistoryStart, OverrideNext                                     billing.Day
+	Today, MinStart, HistoryStart, OverrideNext, DefaultEnd                         billing.Day
 	PeriodMinStart, PeriodMaxEnd, DefaultPeriodFrom, DefaultPeriodUntil             billing.Day
 	DefaultPeriodEvery                                                              int
 	DefaultPeriodUnit                                                               string
@@ -681,6 +681,17 @@ func (v *view) populate(subs []billing.Subscription) error {
 			v.DefaultPeriodUntil = v.PeriodMaxEnd
 		}
 		v.DefaultPeriodShift = s.Unit == "year" || (s.Unit == "month" && s.Every > 1)
+		if s.End == "" && v.Focus.Next != "" {
+			next := v.Focus.Next
+			if floor := max(today, s.Since); next <= floor {
+				next = s.Next(floor.Add(1))
+			}
+			if next != "" {
+				if end := next.Add(-1); end.Valid() {
+					v.DefaultEnd = end
+				}
+			}
+		}
 	}
 	v.Categories = groups(categories)
 	v.Payments = groups(methods)

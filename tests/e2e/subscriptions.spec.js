@@ -407,3 +407,45 @@ test("skipping a month and discounted retention period update schedule, totals a
   await page.goto("/calendar?month=" + shiftMonths(today, 1).slice(0, 7));
   await expect(page.locator(".day a")).toHaveCount(0);
 });
+
+test("cancellation end date prefills end of prepaid yearly period and preserves saved value", async ({ page }) => {
+  await setup(page);
+  await page.goto("/subscriptions?edit=new");
+  const today = await field(page, "since").inputValue();
+  const shiftMonths = (iso, n) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    const last = new Date(Date.UTC(y, m - 1 + n + 1, 0));
+    return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d, last.getUTCDate())))
+      .toISOString()
+      .slice(0, 10);
+  };
+  const started = shiftMonths(today, -6);
+  const nextRenewal = shiftMonths(started, 12);
+  const expectedEnd = new Date(Date.parse(nextRenewal + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+
+  await field(page, "name").fill("Not Boring");
+  await field(page, "amount").fill("34,99");
+  await field(page, "cycle").selectOption("1-year");
+  await field(page, "since").fill(started);
+  await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await page.locator(".row").click();
+  await page.getByText("Als gekündigt markieren").click();
+  await expect(field(page, "end")).toHaveValue(expectedEnd);
+  await button(page, "Kündigung bestätigen").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.locator(".badge")).toHaveText("Gekündigt");
+
+  const customEnd = new Date(Date.parse(expectedEnd + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+  await page.locator(".row").click();
+  await page.getByText("Als gekündigt markieren").click();
+  await expect(field(page, "end")).toHaveValue(expectedEnd);
+  await field(page, "end").fill(customEnd);
+  await button(page, "Kündigung bestätigen").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await page.locator(".row").click();
+  await page.getByText("Als gekündigt markieren").click();
+  await expect(field(page, "end")).toHaveValue(customEnd);
+});

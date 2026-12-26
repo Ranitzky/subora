@@ -250,7 +250,7 @@
     <form method="post" action="/subscription" class="stack">
       {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
       <p>{{t "Cancel with the provider first. Subora only records the end date."}}</p>
-      <label>{{t "Last day of access"}}<input type="date" name="end" required value="{{.End}}">
+      <label>{{t "Last day of access"}}<input type="date" name="end" required value="{{if .End}}{{.End}}{{else}}{{$.DefaultEnd}}{{end}}">
       </label>
       <button name="action" value="cancel">{{t "Confirm cancellation"}}</button>
     </form>
