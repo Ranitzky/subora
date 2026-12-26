@@ -2,7 +2,7 @@
 
 {{define "row"}}{{template "logo" .}}<span class="grow"><b>{{.Name}}</b><small>{{if .Plan}}{{.Plan}} · {{end}}{{interval .Subscription}}</small>
 </span>
-{{if ne .Status "active"}}<span class="badge {{.Status}}">{{t .Status}}</span>{{end}}
+{{if .Badge}}<span class="badge {{.Badge}}">{{t .Badge}}</span>{{end}}
 <span class="right"><b>{{money .Due .Currency}}</b><small>{{short .Next}}</small>
 </span>{{end}}
 

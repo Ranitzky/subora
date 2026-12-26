@@ -72,7 +72,12 @@ func (a *App) exportCSV(w http.ResponseWriter, sample bool) error {
 			if next == "" {
 				next = s.Anchor
 			}
-			row := []string{s.Name, billing.Decimal(s.PriceAt(today)), s.Currency, string(next), strconv.Itoa(s.Every), s.Unit, s.Plan, s.Category, s.Method, string(s.Since), s.Link, s.Notes, s.Reminder, s.Status(today), string(s.End)}
+			amount := s.RegularPriceAt(today)
+			status := s.Status(today)
+			if status != "free" && !s.InDiscount(today) {
+				amount = s.PriceAt(today)
+			}
+			row := []string{s.Name, billing.Decimal(amount), s.Currency, string(next), strconv.Itoa(s.Every), s.Unit, s.Plan, s.Category, s.Method, string(s.Since), s.Link, s.Notes, s.Reminder, status, string(s.End)}
 			for i, v := range row {
 				if strings.HasPrefix(v, "'") || strings.ContainsAny(firstChar(v), "=+-@\r\t\n") {
 					row[i] = "'" + v
@@ -206,6 +211,16 @@ func parseCSV(raw []byte, form map[string][]string, c Config, today billing.Day,
 			}
 		case "paused":
 			s.Stop(today, "")
+		case "free":
+			until := nextDate
+			if until <= today {
+				until = s.Next(today.Add(1))
+			}
+			if until > today {
+				s.Periods = []billing.Period{{From: today, Until: until}}
+			} else {
+				s.Stop(today, "")
+			}
 		case "cancelled", "ended":
 			s.Stop(today, csvDate(get(14)))
 			if s.End == "" {

@@ -48,6 +48,19 @@ type Price struct {
 
 type Pause struct{ From, Until Day }
 
+// Period models a temporary free or discounted interval [From, Until) during a subscription.
+type Period struct {
+	From, Until Day
+	Cents       int64 `json:",omitempty"`
+	Once        bool  `json:",omitempty"`
+	Shift       bool  `json:",omitempty"`
+}
+
+func (p Period) valid(since Day) bool {
+	return p.From.Valid() && p.Until.Valid() && p.Until > p.From && p.From >= since &&
+		p.Cents >= 0 && p.Cents <= 999999999999 && !(p.Cents == 0 && p.Once)
+}
+
 // Schedule preserves the interval and due date used before an edit.
 type Schedule struct {
 	Until, Anchor, First Day
@@ -66,6 +79,7 @@ type Subscription struct {
 	History                                             []Schedule
 	Prices                                              []Price
 	Pauses                                              []Pause
+	Periods                                             []Period `json:",omitempty"`
 	Reminder                                            string
 }
 
@@ -147,6 +161,11 @@ func (s Subscription) Valid() bool {
 			return false
 		}
 	}
+	for i, p := range s.Periods {
+		if !p.valid(s.Since) || i > 0 && p.From < s.Periods[i-1].Until {
+			return false
+		}
+	}
 	return true
 }
 
@@ -173,6 +192,19 @@ func (s *Subscription) SetSince(since Day) {
 		return
 	}
 	s.Since = since
+	if len(s.Periods) > 0 {
+		var kept []Period
+		for _, p := range s.Periods {
+			if p.Until <= since {
+				continue
+			}
+			if p.From < since {
+				p.From = since
+			}
+			kept = append(kept, p)
+		}
+		s.Periods = kept
+	}
 	if len(s.Prices) == 0 {
 		return
 	}
@@ -242,9 +274,55 @@ func (s Subscription) RegularPriceAt(d Day) int64 {
 	return s.Prices[0].Cents
 }
 
+func (s Subscription) PeriodAt(d Day) (Period, bool) {
+	for _, p := range s.Periods {
+		if p.From <= d && d < p.Until {
+			return p, true
+		}
+		if p.From > d {
+			break
+		}
+	}
+	return Period{}, false
+}
+
+func (s Subscription) InDiscount(today Day) bool {
+	if s.Trial > today || s.End != "" && s.End < today || s.End == "" && s.Paused(today) {
+		return false
+	}
+	p, ok := s.PeriodAt(today)
+	return ok && p.Cents > 0
+}
+
+// AddPeriod inserts a non-overlapping free or discounted period in chronological order.
+func (s *Subscription) AddPeriod(p Period) bool {
+	if !p.valid(s.Since) {
+		return false
+	}
+	i, _ := slices.BinarySearchFunc(s.Periods, p.From, func(x Period, y Day) int { return strings.Compare(string(x.From), string(y)) })
+	if i > 0 && p.From < s.Periods[i-1].Until || i < len(s.Periods) && s.Periods[i].From < p.Until {
+		return false
+	}
+	s.Periods = slices.Insert(s.Periods, i, p)
+	return true
+}
+
+func (s *Subscription) RemovePeriod(from Day) bool {
+	for i, p := range s.Periods {
+		if p.From == from {
+			s.Periods = slices.Delete(s.Periods, i, i+1)
+			return true
+		}
+	}
+	return false
+}
+
 func (s Subscription) PriceAt(d Day) int64 {
 	if s.PaidTrial() && d < s.Trial {
 		return s.TrialCents
+	}
+	if p, ok := s.PeriodAt(d); ok {
+		return p.Cents
 	}
 	return s.RegularPriceAt(d)
 }
@@ -281,6 +359,9 @@ func (s Subscription) Status(today Day) string {
 	}
 	if s.Trial > today {
 		return "trial"
+	}
+	if p, ok := s.PeriodAt(today); ok && p.Cents == 0 {
+		return "free"
 	}
 	return "active"
 }
@@ -370,24 +451,72 @@ func (s Subscription) Occurrences(start, end Day, visit func(Day, int64) bool) {
 	if start >= end {
 		return
 	}
+	segOrigin := s.Since
 	for _, previous := range s.History {
-		if start >= previous.Until {
-			continue
+		if start < previous.Until {
+			old := s
+			old.Anchor, old.First, old.Every, old.Unit = previous.Anchor, previous.First, previous.Every, previous.Unit
+			if !old.rangePayments(segOrigin, start, min(end, previous.Until), visit) {
+				return
+			}
+			start = previous.Until
+			if start >= end {
+				return
+			}
 		}
-		old := s
-		old.Anchor, old.First, old.Every, old.Unit = previous.Anchor, previous.First, previous.Every, previous.Unit
-		if !old.rangePayments(start, min(end, previous.Until), visit) {
-			return
-		}
-		start = previous.Until
-		if start >= end {
-			return
-		}
+		segOrigin = previous.Until
 	}
-	s.rangePayments(start, end, visit)
+	s.rangePayments(segOrigin, start, end, visit)
 }
 
-func (s Subscription) rangePayments(start, end Day, visit func(Day, int64) bool) bool {
+func (s Subscription) rangePayments(segOrigin, start, end Day, visit func(Day, int64) bool) bool {
+	if len(s.Periods) == 0 {
+		return s.cadencePayments(start, end, visit)
+	}
+	pos := start
+	for _, p := range s.Periods {
+		if p.Until <= pos {
+			if p.Shift && p.Until > segOrigin {
+				s.Anchor, s.First = p.Until, p.Until
+			}
+			continue
+		}
+		if p.From >= end {
+			break
+		}
+		if pos < p.From {
+			if !s.cadencePayments(pos, min(end, p.From), visit) {
+				return false
+			}
+			pos = min(end, p.From)
+			if pos >= end {
+				return true
+			}
+		}
+		segEnd := min(end, p.Until)
+		if p.Cents > 0 {
+			if p.Once {
+				if p.From >= pos && p.From < segEnd && !s.Paused(p.From) && (s.PaidTrial() || p.From >= s.Trial) {
+					if !visit(p.From, p.Cents) {
+						return false
+					}
+				}
+			} else if !s.cadencePayments(pos, segEnd, visit) {
+				return false
+			}
+		}
+		pos = segEnd
+		if pos >= p.Until && p.Shift && p.Until > segOrigin {
+			s.Anchor, s.First = p.Until, p.Until
+		}
+		if pos >= end {
+			return true
+		}
+	}
+	return s.cadencePayments(pos, end, visit)
+}
+
+func (s Subscription) cadencePayments(start, end Day, visit func(Day, int64) bool) bool {
 	// During a recurring introductory offer, keep its original cadence up to the
 	// conversion date, then begin the regular cadence on that date.
 	if s.TrialTransition && s.Anchor < s.Trial && s.First <= s.Trial && end > s.Trial {
@@ -452,16 +581,29 @@ func (s Subscription) Average(cents int64, yearly bool) int64 {
 	return (cents*multiplier + divisor/2) / divisor
 }
 
+func periodAverage(from, until Day, cents int64, yearly bool) int64 {
+	span := Subscription{Every: max(1, from.Until(until)), Unit: "day"}
+	a, b := from.Time(), until.Time()
+	if months := 12*(b.Year()-a.Year()) + int(b.Month()-a.Month()); months > 0 && from.AddPeriod(months, "month") == until {
+		span = Subscription{Every: months, Unit: "month"}
+	} else if span.Every%7 == 0 {
+		span = Subscription{Every: span.Every / 7, Unit: "week"}
+	}
+	return span.Average(cents, yearly)
+}
+
 func (s Subscription) CurrentAverage(today Day, cents int64, yearly bool) int64 {
 	if s.InPaidTrial(today) && s.TrialOnce && s.Since < s.Trial {
-		trial := Subscription{Every: max(1, s.Since.Until(s.Trial)), Unit: "day"}
-		a, b := s.Since.Time(), s.Trial.Time()
-		if months := 12*(b.Year()-a.Year()) + int(b.Month()-a.Month()); months > 0 && s.Since.AddPeriod(months, "month") == s.Trial {
-			trial = Subscription{Every: months, Unit: "month"}
-		} else if trial.Every%7 == 0 {
-			trial = Subscription{Every: trial.Every / 7, Unit: "week"}
+		return periodAverage(s.Since, s.Trial, cents, yearly)
+	}
+	if p, ok := s.PeriodAt(today); ok && !s.Paused(today) && s.Trial <= today {
+		if p.Cents == 0 {
+			return 0
 		}
-		return trial.Average(cents, yearly)
+		if p.Once {
+			return periodAverage(p.From, p.Until, cents, yearly)
+		}
+		return s.Average(cents, yearly)
 	}
 	return s.Average(cents, yearly)
 }

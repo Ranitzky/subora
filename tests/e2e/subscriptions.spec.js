@@ -306,3 +306,104 @@ test("past start date previews next payment, lists payment history and caps cale
   await page.goto("/calendar?month=" + earliestMonth);
   await expect(page.getByRole("button", { name: "Vorheriger Monat" })).toBeDisabled();
 });
+
+test("skipping a month and discounted retention period update schedule, totals and calendar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await setup(page);
+  await page.goto("/subscriptions?edit=new");
+  const today = await field(page, "since").inputValue();
+  const [ty, tm, td] = today.split("-").map(Number);
+  const shiftMonths = (iso, n) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    const last = new Date(Date.UTC(y, m - 1 + n + 1, 0));
+    return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d, last.getUTCDate())))
+      .toISOString()
+      .slice(0, 10);
+  };
+  const started = new Date(Date.UTC(ty, tm - 1, td - 15)).toISOString().slice(0, 10);
+  const nextBilling = shiftMonths(started, 1);
+  const followingBilling = shiftMonths(started, 2);
+
+  // 1) Humble Choice: started last month; skip next billing month without cancelling.
+  await field(page, "name").fill("Humble Choice");
+  await field(page, "amount").fill("9,99");
+  await field(page, "since").fill(started);
+  await button(page, "Speichern").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await page.locator(".row").click();
+  await page.locator("#periods summary").click();
+  await expect(field(page, "period_from")).toHaveValue(nextBilling);
+  await expect(field(page, "period_until")).toHaveValue(followingBilling);
+  await button(page, "Zeitraum hinzufügen").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await page.goto("/calendar?month=" + nextBilling.slice(0, 7));
+  await expect(page.locator(".day a")).toHaveCount(0);
+  await page.goto("/calendar?month=" + followingBilling.slice(0, 7));
+  await expect(page.locator(".day a")).toContainText("Humble Choice");
+
+  // Removing the free period restores the regular schedule.
+  await page.goto("/subscriptions");
+  await page.locator(".row").click();
+  await expect(page.locator("#active-periods .bar")).toHaveCount(1);
+  page.once("dialog", async (dlg) => dlg.accept());
+  await page.locator("#active-periods button").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await page.goto("/calendar?month=" + nextBilling.slice(0, 7));
+  await expect(page.locator(".day a")).toContainText("Humble Choice");
+
+  // 2) Discounted month starting today shows Rabattiert badge, discounted total and keeps regular price.
+  await page.goto("/subscriptions");
+  await page.locator(".row").click();
+  await page.locator("#periods summary").click();
+  await field(page, "period_amount").fill("4,99");
+  await expect(field(page, "period_mode")).toBeVisible();
+  await field(page, "period_from").fill(today);
+  await expect(field(page, "period_until")).toHaveValue(shiftMonths(today, 1));
+  await button(page, "Zeitraum hinzufügen").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await expect(page.locator(".badge")).toHaveText("Rabattiert");
+  await page.goto("/");
+  await expect(page.locator(".hero .total")).toContainText("4,99");
+  await page.goto("/subscriptions");
+  await page.locator(".row").click();
+  await expect(field(page, "amount")).toHaveValue("9,99");
+  page.once("dialog", async (dlg) => dlg.accept());
+  await page.locator("#active-periods button").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  // 3) Free period starting today shows Kostenlos badge, 0,00 total, inline date validation and fits on 320px.
+  await page.locator(".row").click();
+  await page.locator("#periods summary").click();
+  await field(page, "period_from").fill(today);
+  await field(page, "period_until").fill(today);
+  await button(page, "Zeitraum hinzufügen").click();
+  await expect(page.locator("#period-until-error")).toHaveText("Wähle ein Datum nach dem Startdatum.");
+  await field(page, "period_until").fill(shiftMonths(today, 1));
+  await expect(page.locator("#period-until-error")).toBeHidden();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 780 });
+    expect(await page.locator("dialog").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+  }
+  await button(page, "Zeitraum hinzufügen").click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.locator(".badge")).toHaveText("Kostenlos");
+  await page.goto("/");
+  await expect(page.locator(".hero .total")).toContainText("0,00");
+
+  // 4) Cancelling at end of the free month preserves period visibility without future payments.
+  await page.goto("/subscriptions");
+  await page.locator(".row").click();
+  await page.getByText("Als gekündigt markieren").click();
+  const lastDay = new Date(Date.parse(shiftMonths(today, 1) + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+  await field(page, "end").fill(lastDay);
+  await button(page, "Kündigung bestätigen").click();
+  await expect(page.locator(".badge")).toHaveText("Gekündigt");
+  await page.locator(".row").click();
+  await expect(page.locator("#active-periods .bar")).toHaveCount(1);
+  await expect(page.locator("h3")).toContainText("Kostenlos");
+  await page.goto("/calendar?month=" + shiftMonths(today, 1).slice(0, 7));
+  await expect(page.locator(".day a")).toHaveCount(0);
+});

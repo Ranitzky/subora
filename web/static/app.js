@@ -65,58 +65,58 @@ if (panel) {
       e.returnValue = true;
     }
   });
+  const parseAmount = (v) => {
+    const s = v.trim().replace(",", ".");
+    return /^\d+(\.\d{1,2})?$/.test(s) ? Math.round(parseFloat(s) * 100) : 0;
+  };
+  const addPeriod = (iso, count, unit) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    if (!y || !m || !d) return "";
+    let dt;
+    if (unit === "day") dt = new Date(Date.UTC(y, m - 1, d + count));
+    else if (unit === "week") dt = new Date(Date.UTC(y, m - 1, d + count * 7));
+    else {
+      const months = unit === "year" ? count * 12 : count;
+      const last = new Date(Date.UTC(y, m - 1 + months + 1, 0));
+      dt = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d, last.getUTCDate())));
+    }
+    return dt.toISOString().slice(0, 10);
+  };
+  function watchDateError(form, input, error, tooEarly = () => error.dataset.tooEarly) {
+    function showError() {
+      const message = input.validity.rangeUnderflow ? tooEarly() : input.validationMessage;
+      error.hidden = !message;
+      error.textContent = message;
+      if (message) input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+    }
+    input.addEventListener("invalid", (event) => {
+      event.preventDefault();
+      showError();
+      if (input === form.querySelector(":invalid")) {
+        input.focus({ preventScroll: true });
+        input.scrollIntoView({ block: "center" });
+      }
+    });
+    return () => {
+      if (!error.hidden) showError();
+    };
+  }
   const edit = $("#edit");
   if (edit) {
     const f = edit.elements;
     const startMinimum = f.since.min;
-    function watchDateError(input, error, tooEarly = () => error.dataset.tooEarly) {
-      function showError() {
-        const message = input.validity.rangeUnderflow ? tooEarly() : input.validationMessage;
-        error.hidden = !message;
-        error.textContent = message;
-        if (message) input.setAttribute("aria-invalid", "true");
-        else input.removeAttribute("aria-invalid");
-      }
-      input.addEventListener("invalid", (event) => {
-        event.preventDefault();
-        showError();
-        if (input === edit.querySelector(":invalid")) {
-          input.focus({ preventScroll: true });
-          input.scrollIntoView({ block: "center" });
-        }
-      });
-      return () => {
-        if (!error.hidden) showError();
-      };
-    }
-    const refreshStartError = watchDateError(f.since, $("#start-error"));
+    const refreshStartError = watchDateError(edit, f.since, $("#start-error"));
     f.since.addEventListener("input", () => {
       f.since.min = f.since.value === f.since.defaultValue ? startMinimum : f.since.dataset.minStart;
       refreshStartError();
     });
     const trialEndError = $("#trial-end-error");
-    const refreshTrialEndError = f.trial_end && watchDateError(f.trial_end, trialEndError, () =>
+    const refreshTrialEndError = f.trial_end && watchDateError(edit, f.trial_end, trialEndError, () =>
       f.trial_end.value <= f.since.value ? trialEndError.dataset.tooEarly : trialEndError.dataset.beforeToday,
     );
     const preview = $("#schedule-preview");
     const today = preview?.dataset.today || "";
-    const parseAmount = (v) => {
-      const s = v.trim().replace(",", ".");
-      return /^\d+(\.\d{1,2})?$/.test(s) ? Math.round(parseFloat(s) * 100) : 0;
-    };
-    const addPeriod = (iso, count, unit) => {
-      const [y, m, d] = iso.split("-").map(Number);
-      if (!y || !m || !d) return "";
-      let dt;
-      if (unit === "day") dt = new Date(Date.UTC(y, m - 1, d + count));
-      else if (unit === "week") dt = new Date(Date.UTC(y, m - 1, d + count * 7));
-      else {
-        const months = unit === "year" ? count * 12 : count;
-        const last = new Date(Date.UTC(y, m - 1 + months + 1, 0));
-        dt = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(d, last.getUTCDate())));
-      }
-      return dt.toISOString().slice(0, 10);
-    };
     const cycleUnit = () => (f.cycle.value === "custom" ? f.unit.value : f.cycle.value.split("-")[1]);
     let customTrialUnit = !!f.trial_end?.value;
     const defaultTrialDuration = (since, unit) => {
@@ -215,6 +215,36 @@ if (panel) {
     edit.addEventListener("input", fields);
     edit.addEventListener("change", fields);
     fields();
+  }
+  const periodForm = $("#period-form");
+  if (periodForm) {
+    const pf = periodForm.elements;
+    const refreshPeriodFromError = watchDateError(periodForm, pf.period_from, $("#period-from-error"));
+    const refreshPeriodUntilError = watchDateError(periodForm, pf.period_until, $("#period-until-error"));
+    function syncPeriod(e) {
+      const target = e?.target;
+      if (target === pf.period_until) pf.period_every.value = "";
+      if (target === pf.period_every || target === pf.period_unit || target === pf.period_from) {
+        const n = Number(pf.period_every.value);
+        if (Number.isInteger(n) && n >= 1 && n <= 365 && pf.period_from.value) {
+          pf.period_until.value = addPeriod(pf.period_from.value, n, pf.period_unit.value);
+        }
+      }
+      const paid = parseAmount(pf.period_amount.value) > 0;
+      $("#period-mode-wrap").hidden = !paid;
+      $("#period-free-hint").hidden = paid;
+      pf.period_mode.disabled = !paid;
+      if (pf.period_from.value) {
+        pf.period_until.min = addPeriod(pf.period_from.value, 1, "day");
+      } else {
+        pf.period_until.removeAttribute("min");
+      }
+      refreshPeriodFromError();
+      refreshPeriodUntilError();
+    }
+    periodForm.addEventListener("input", syncPeriod);
+    periodForm.addEventListener("change", syncPeriod);
+    syncPeriod();
   }
   $("#display")?.addEventListener("change", (e) => {
     const form = e.currentTarget;

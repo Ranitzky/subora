@@ -1,5 +1,7 @@
 {
   "active": "Active",
+  "free": "Free",
+  "discounted": "Discounted",
   "paused": "Paused",
   "cancelled": "Cancelled",
   "ended": "Ended",

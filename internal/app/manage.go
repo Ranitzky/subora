@@ -254,6 +254,14 @@ func (a *App) edit(r *http.Request, c *Config) error {
 		if !s.RemovePrice(billing.Day(field(r, "from"))) {
 			return errInput
 		}
+	case "add-period":
+		if err := readPeriod(&s, r); err != nil {
+			return err
+		}
+	case "remove-period":
+		if !s.RemovePeriod(billing.Day(field(r, "from"))) {
+			return errInput
+		}
 	case "delete":
 		_, err := a.db.Exec("DELETE FROM subscriptions WHERE id=?", id)
 		if err == nil && s.Icon != "" {
@@ -290,6 +298,53 @@ func (a *App) edit(r *http.Request, c *Config) error {
 	}
 	if oldIcon != "" && s.Icon != oldIcon {
 		os.Remove(a.iconPath(oldIcon))
+	}
+	return nil
+}
+
+func readOffer(r *http.Request, prefix, endKey string, start billing.Day) (end billing.Day, cents int64, once bool, err error) {
+	if raw := field(r, prefix+"_amount"); raw != "" {
+		if cents, err = billing.Money(raw); err != nil {
+			return "", 0, false, errInput
+		}
+	}
+	end = billing.Day(field(r, endKey))
+	if end == "" {
+		n := number(field(r, prefix+"_every"))
+		u := field(r, prefix+"_unit")
+		if n < 1 || n > 365 || !slices.Contains([]string{"day", "week", "month", "year"}, u) {
+			return "", 0, false, errInput
+		}
+		end = start.AddPeriod(n, u)
+	}
+	if !end.Valid() || end <= start {
+		return "", 0, false, errInput
+	}
+	mode := field(r, prefix+"_mode")
+	if cents > 0 && mode != "" && mode != "recurring" && mode != "once" {
+		return "", 0, false, errInput
+	}
+	return end, cents, cents > 0 && mode == "once", nil
+}
+
+func readPeriod(s *billing.Subscription, r *http.Request) error {
+	from := billing.Day(field(r, "period_from"))
+	if !from.Valid() || from < s.Since || (s.Trial != "" && from < s.Trial) || (s.End != "" && from > s.End) {
+		return errInput
+	}
+	until, cents, once, err := readOffer(r, "period", "period_until", from)
+	if err != nil || (s.End != "" && until > s.End.Add(1)) {
+		return errInput
+	}
+	p := billing.Period{
+		From:  from,
+		Until: until,
+		Cents: cents,
+		Once:  once,
+		Shift: field(r, "period_shift") == "1",
+	}
+	if !s.AddPeriod(p) {
+		return errInput
 	}
 	return nil
 }
@@ -420,32 +475,10 @@ func readSchedule(r *http.Request, s *billing.Subscription, today billing.Day, c
 		return nil
 	}
 
-	var trialCents int64
-	if raw := field(r, "trial_amount"); raw != "" {
-		n, err := billing.Money(raw)
-		if err != nil {
-			return errInput
-		}
-		trialCents = n
-	}
-	trialEnd := billing.Day(field(r, "trial_end"))
-	if trialEnd == "" {
-		n := number(field(r, "trial_every"))
-		tu := field(r, "trial_unit")
-		if n < 1 || n > 365 || !slices.Contains([]string{"day", "week", "month", "year"}, tu) {
-			return errInput
-		}
-		trialEnd = start.AddPeriod(n, tu)
-	}
-	if !trialEnd.Valid() || trialEnd <= start || (!creating && trialEnd < today) {
+	trialEnd, trialCents, once, err := readOffer(r, "trial", "trial_end", start)
+	if err != nil || (!creating && trialEnd < today) {
 		return errInput
 	}
-
-	mode := field(r, "trial_mode")
-	if trialCents > 0 && mode != "" && mode != "recurring" && mode != "once" {
-		return errInput
-	}
-	once := trialCents > 0 && mode == "once"
 	recurring := trialCents > 0 && !once
 	sameTrialPlan := !creating && start == oldSince && trialEnd == s.Trial &&
 		unit == s.Unit && every == s.Every && once == s.TrialOnce && recurring == (s.PaidTrial() && !s.TrialOnce)

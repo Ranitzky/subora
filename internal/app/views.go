@@ -23,10 +23,11 @@ import (
 type option struct{ Key, Text, Icon string }
 type item struct {
 	billing.Subscription
-	Status, Logo, Initial, Manage  string
-	Next                           billing.Day
-	Due, Average, Current, Regular int64
-	Missing                        bool
+	Status, Badge, Logo, Initial, Manage string
+	Next                                 billing.Day
+	Due, Average, Current, Regular       int64
+	Missing                              bool
+	Discounted                           bool
 }
 
 type group struct {
@@ -79,6 +80,10 @@ type view struct {
 	Path, Screen, Title, CSRF, Version, Base, Panel, Back, Edit, NextPage, PrevPage string
 	Secure, Encrypted, Year, Update                                                 bool
 	Today, MinStart, HistoryStart, OverrideNext                                     billing.Day
+	PeriodMinStart, PeriodMaxEnd, DefaultPeriodFrom, DefaultPeriodUntil             billing.Day
+	DefaultPeriodEvery                                                              int
+	DefaultPeriodUnit                                                               string
+	DefaultPeriodShift                                                              bool
 	Query                                                                           url.Values
 	Nav, Sections                                                                   []option
 	Devices                                                                         []device
@@ -86,6 +91,8 @@ type view struct {
 	Statuses, Cycles, Units, Accents, Week                                          []string
 	Rows, Upcoming, Top                                                             []item
 	Focus                                                                           item
+	ActivePeriod                                                                    *billing.Period
+	UpcomingPeriods, PastPeriods                                                    []billing.Period
 	History                                                                         []payment
 	HistoryTotal                                                                    int64
 	Schedule                                                                        schedulePreview
@@ -206,7 +213,7 @@ func (a *App) newView(r *http.Request, c Config, stamp, screen string, secure bo
 		{"data", "Data & backups", "database"},
 		{"about", "About Subora", "info"},
 	}
-	v.Statuses = []string{"active", "trial", "paused", "cancelled", "ended"}
+	v.Statuses = []string{"active", "trial", "free", "discounted", "paused", "cancelled", "ended"}
 	v.Cycles = []string{"1-week", "1-month", "3-month", "6-month", "1-year", "custom"}
 	v.Units = []string{"day", "week", "month", "year"}
 	v.Accents = []string{"mint", "blue", "violet", "orange", "rose"}
@@ -492,7 +499,20 @@ func matchBrand(name string) (string, string) {
 }
 
 func entry(s billing.Subscription, today billing.Day) item {
-	v := item{Subscription: s, Next: s.Next(today), Status: s.Status(today), Manage: s.Link, Current: s.PriceAt(today), Regular: s.RegularPriceAt(today)}
+	v := item{
+		Subscription: s,
+		Next:         s.Next(today),
+		Status:       s.Status(today),
+		Manage:       s.Link,
+		Current:      s.PriceAt(today),
+		Regular:      s.RegularPriceAt(today),
+		Discounted:   s.InDiscount(today),
+	}
+	if v.Status != "active" {
+		v.Badge = v.Status
+	} else if v.Discounted {
+		v.Badge = "discounted"
+	}
 	v.Due = s.PriceAt(max(today, v.Next))
 	if logo, link := matchBrand(s.Name); logo != "" {
 		v.Logo = logo
@@ -622,6 +642,45 @@ func (v *view) populate(subs []billing.Subscription) error {
 			return true
 		})
 		slices.Reverse(v.History)
+		v.PeriodMinStart = max(s.Since, s.Trial)
+		if s.End != "" {
+			v.PeriodMaxEnd = s.End.Add(1)
+		}
+		for _, p := range s.Periods {
+			switch {
+			case p.From <= today && today < p.Until && s.Trial <= today && (s.End != "" && s.End >= today || s.End == "" && !s.Paused(today)):
+				cp := p
+				v.ActivePeriod = &cp
+				v.UpcomingPeriods = append(v.UpcomingPeriods, p)
+			case p.Until > today:
+				v.UpcomingPeriods = append(v.UpcomingPeriods, p)
+			case p.Until >= v.HistoryStart:
+				v.PastPeriods = append(v.PastPeriods, p)
+			}
+		}
+		slices.Reverse(v.PastPeriods)
+		from := v.Focus.Next
+		if from == "" {
+			from = today
+		}
+		from = max(from, v.PeriodMinStart)
+		for _, p := range s.Periods {
+			if p.From <= from && from < p.Until {
+				from = p.Until
+			}
+		}
+		v.DefaultPeriodFrom = from
+		v.DefaultPeriodEvery = 1
+		v.DefaultPeriodUnit = "month"
+		if s.Unit == "day" || s.Unit == "week" {
+			v.DefaultPeriodEvery = s.Every
+			v.DefaultPeriodUnit = s.Unit
+		}
+		v.DefaultPeriodUntil = v.DefaultPeriodFrom.AddPeriod(v.DefaultPeriodEvery, v.DefaultPeriodUnit)
+		if v.PeriodMaxEnd != "" && v.DefaultPeriodUntil > v.PeriodMaxEnd {
+			v.DefaultPeriodUntil = v.PeriodMaxEnd
+		}
+		v.DefaultPeriodShift = s.Unit == "year" || (s.Unit == "month" && s.Every > 1)
 	}
 	v.Categories = groups(categories)
 	v.Payments = groups(methods)
@@ -699,7 +758,11 @@ func (v *view) sortRows() {
 func (v view) matches(row item) bool {
 	q := v.Query
 	status := q.Get("status")
-	if status == "" && row.Status == "ended" || status != "" && status != "all" && status != row.Status {
+	if status == "discounted" {
+		if !row.Discounted {
+			return false
+		}
+	} else if status == "" && row.Status == "ended" || status != "" && status != "all" && status != row.Status {
 		return false
 	}
 	if cat := q.Get("category"); cat != "" && cat != row.Category {

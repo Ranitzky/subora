@@ -247,3 +247,133 @@ func TestHistoryStartSetSinceAndDefaultNext(t *testing.T) {
 		t.Fatalf("next=%s default=%s", s.Next("2026-12-20"), s.DefaultNext("2026-12-20"))
 	}
 }
+
+func TestFreeAndDiscountedPeriods(t *testing.T) {
+	// Humble Bundle style: skip May without cancelling, resume in June on original cadence.
+	s := Subscription{
+		Name: "Humble Choice", Since: "2026-01-01", Created: "2026-01-01",
+		Anchor: "2026-01-01", First: "2026-01-01", Every: 1, Unit: "month", Currency: "EUR",
+		Prices: []Price{{"2026-01-01", 999}},
+	}
+	if !s.AddPeriod(Period{From: "2026-05-01", Until: "2026-06-01", Cents: 0}) {
+		t.Fatal("failed to add free period")
+	}
+	if s.Status("2026-04-15") != "active" || s.Status("2026-05-01") != "free" || s.Status("2026-05-31") != "free" || s.Status("2026-06-01") != "active" {
+		t.Fatalf("unexpected statuses: apr=%s may1=%s may31=%s jun1=%s", s.Status("2026-04-15"), s.Status("2026-05-01"), s.Status("2026-05-31"), s.Status("2026-06-01"))
+	}
+	if s.Next("2026-04-15") != "2026-06-01" || s.Next("2026-05-15") != "2026-06-01" {
+		t.Fatalf("unexpected next: apr=%s may=%s", s.Next("2026-04-15"), s.Next("2026-05-15"))
+	}
+	if s.PriceAt("2026-05-15") != 0 || s.RegularPriceAt("2026-05-15") != 999 || s.CurrentAverage("2026-05-15", 0, false) != 0 {
+		t.Fatalf("unexpected pricing during free period: price=%d reg=%d avg=%d", s.PriceAt("2026-05-15"), s.RegularPriceAt("2026-05-15"), s.CurrentAverage("2026-05-15", 0, false))
+	}
+	var days []Day
+	var prices []int64
+	s.Occurrences("2026-03-01", "2026-08-01", func(d Day, n int64) bool {
+		days = append(days, d)
+		prices = append(prices, n)
+		return true
+	})
+	if !slices.Equal(days, []Day{"2026-03-01", "2026-04-01", "2026-06-01", "2026-07-01"}) ||
+		!slices.Equal(prices, []int64{999, 999, 999, 999}) {
+		t.Fatalf("unexpected occurrences: %v %v", days, prices)
+	}
+
+	// Overlapping periods are rejected; adjacent periods are allowed.
+	if s.AddPeriod(Period{From: "2026-05-15", Until: "2026-06-15"}) {
+		t.Fatal("accepted overlapping period")
+	}
+	if !s.AddPeriod(Period{From: "2026-06-01", Until: "2026-08-01", Cents: 500}) {
+		t.Fatal("rejected adjacent discounted period")
+	}
+	if !s.InDiscount("2026-06-15") || s.InDiscount("2026-05-15") || s.Status("2026-06-15") != "active" {
+		t.Fatalf("unexpected discount state")
+	}
+	if s.PriceAt("2026-06-01") != 500 || s.PriceAt("2026-07-01") != 500 || s.PriceAt("2026-08-01") != 999 {
+		t.Fatalf("unexpected discounted prices: jun=%d jul=%d aug=%d", s.PriceAt("2026-06-01"), s.PriceAt("2026-07-01"), s.PriceAt("2026-08-01"))
+	}
+	days, prices = nil, nil
+	s.Occurrences("2026-04-01", "2026-09-01", func(d Day, n int64) bool {
+		days = append(days, d)
+		prices = append(prices, n)
+		return true
+	})
+	if !slices.Equal(days, []Day{"2026-04-01", "2026-06-01", "2026-07-01", "2026-08-01"}) ||
+		!slices.Equal(prices, []int64{999, 500, 500, 999}) {
+		t.Fatalf("unexpected mixed occurrences: %v %v", days, prices)
+	}
+
+	// RemovePeriod restores the regular schedule; SetSince trims older periods.
+	if !s.RemovePeriod("2026-06-01") || s.RemovePeriod("2026-06-01") {
+		t.Fatal("RemovePeriod failed")
+	}
+	s.SetSince("2026-05-15")
+	if len(s.Periods) != 1 || s.Periods[0].From != "2026-05-15" {
+		t.Fatalf("SetSince failed to clamp period: %+v", s.Periods)
+	}
+	s.SetSince("2026-06-01")
+	if len(s.Periods) != 0 {
+		t.Fatalf("SetSince failed to drop past period: %+v", s.Periods)
+	}
+
+	// One-time discounted period and shifted billing date on annual subscription.
+	annual := Subscription{
+		Name: "IDE", Since: "2026-01-15", Created: "2026-01-15",
+		Anchor: "2026-01-15", First: "2026-01-15", Every: 1, Unit: "year", Currency: "EUR",
+		Prices: []Price{{"2026-01-15", 12000}},
+	}
+	if !annual.AddPeriod(Period{From: "2027-01-15", Until: "2027-02-15", Cents: 0, Shift: true}) {
+		t.Fatal("failed to add shifted period")
+	}
+	if annual.Next("2026-12-20") != "2027-02-15" || annual.Next("2027-02-16") != "2028-02-15" {
+		t.Fatalf("unexpected shifted annual next: %s / %s", annual.Next("2026-12-20"), annual.Next("2027-02-16"))
+	}
+
+	once := Subscription{
+		Name: "ChatGPT", Since: "2026-01-10", Created: "2026-01-10",
+		Anchor: "2026-01-10", First: "2026-01-10", Every: 1, Unit: "month", Currency: "EUR",
+		Prices: []Price{{"2026-01-10", 2000}},
+	}
+	if !once.AddPeriod(Period{From: "2026-05-10", Until: "2026-08-10", Cents: 1500, Once: true}) {
+		t.Fatal("failed to add one-time discounted period")
+	}
+	days, prices = nil, nil
+	once.Occurrences("2026-04-01", "2026-09-01", func(d Day, n int64) bool {
+		days = append(days, d)
+		prices = append(prices, n)
+		return true
+	})
+	if !slices.Equal(days, []Day{"2026-04-10", "2026-05-10", "2026-08-10"}) ||
+		!slices.Equal(prices, []int64{2000, 1500, 2000}) {
+		t.Fatalf("unexpected one-time occurrences: %v %v", days, prices)
+	}
+	if once.CurrentAverage("2026-06-01", 1500, false) != 500 || once.CurrentAverage("2026-06-01", 1500, true) != 6000 {
+		t.Fatalf("unexpected one-time average: mo=%d yr=%d", once.CurrentAverage("2026-06-01", 1500, false), once.CurrentAverage("2026-06-01", 1500, true))
+	}
+
+	// Short-month anchor preserved when Shift is false.
+	monthEnd := Subscription{
+		Name: "Cloud", Since: "2026-01-31", Created: "2026-01-31",
+		Anchor: "2026-01-31", First: "2026-01-31", Every: 1, Unit: "month", Currency: "EUR",
+		Prices: []Price{{"2026-01-31", 1000}},
+	}
+	monthEnd.AddPeriod(Period{From: "2026-02-28", Until: "2026-03-28"})
+	if got := monthEnd.Next("2026-02-10"); got != "2026-03-31" {
+		t.Fatalf("lost short-month anchor: %s", got)
+	}
+
+	// Validation rejects invalid periods.
+	bad := sample()
+	bad.Periods = []Period{{From: "2024-01-01", Until: "2024-02-01", Cents: 0, Once: true}}
+	if bad.Valid() {
+		t.Fatal("accepted Once with Cents=0")
+	}
+	bad.Periods = []Period{{From: "2024-01-01", Until: "2024-01-01"}}
+	if bad.Valid() {
+		t.Fatal("accepted zero-length period")
+	}
+	bad.Periods = []Period{{From: "2022-12-31", Until: "2023-02-01"}}
+	if bad.Valid() {
+		t.Fatal("accepted period before Since")
+	}
+}
