@@ -23,6 +23,7 @@ test("search, price change, pause and reactivate", async ({ page }) => {
 test("trial converts only on its first paid date and cancellation stops renewals", async ({ page }) => {
   await setup(page);
   await page.goto("/subscriptions?edit=new");
+  await expect(field(page, "name")).toHaveAttribute("data-1p-ignore", "");
   await field(page, "name").fill("Trial");
   await field(page, "trial").check();
   await field(page, "amount").fill("120");
