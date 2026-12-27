@@ -7,7 +7,7 @@
     <label for="service-name">{{t "Service"}}</label>
     <div class="inline">
       {{if .ID}}{{template "logo" .}}{{end}}
-      <input id="service-name" name="name" list="services" required value="{{.Name}}" maxlength="100" placeholder="Netflix, Spotify, …" autocomplete="off" autofocus>
+      <input id="service-name" name="name" list="services" required value="{{.Name}}" maxlength="100" placeholder="Netflix, Spotify, …" autocomplete="off" data-1p-ignore autofocus>
     </div>
   </div>
   <datalist id="services">
