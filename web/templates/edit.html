@@ -3,7 +3,7 @@
 <form action="/subscription" id="edit" method="post" enctype="multipart/form-data" class="stack" data-watch>
   {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
   <input type="hidden" name="action" value="save">
-  <label>{{t "Service"}}<input name="name" list="services" required value="{{.Name}}" maxlength="100" placeholder="Netflix, Spotify, …" autocomplete="off" autofocus>
+  <label>{{t "Service"}}<input name="name" list="services" required value="{{.Name}}" maxlength="100" placeholder="Netflix, Spotify, …" autocomplete="off" data-1p-ignore autofocus>
   </label>
   <datalist id="services">
     {{range list "Netflix" "Spotify" "Apple Music" "Apple TV+" "YouTube Premium" "YouTube Music" "Google One" "iCloud+" "Amazon Prime" "Disney+" "Paramount+" "DAZN" "RTL+" "Sky" "Crunchyroll" "Audible" "Claude" "GitHub" "Discord Nitro" "Dropbox" "Figma" "Notion" "Obsidian" "1Password" "Bitwarden" "Proton" "NordVPN" "Hetzner" "PlayStation Plus" "Duolingo" "Strava" "Deutsche Bahn" "Telekom" "Patreon" "Twitch"}}<option value="{{.}}"></option>

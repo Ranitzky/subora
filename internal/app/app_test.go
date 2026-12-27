@@ -1432,3 +1432,15 @@ func TestDefaultCancellationEnd(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceInputDisables1PasswordInline(t *testing.T) {
+	a := testApp(t, true)
+	w := requestForm(a.Handler(), "GET", "/subscriptions?edit=new", nil, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d", w.Code)
+	}
+	want := `<input name="name" list="services" required value="" maxlength="100" placeholder="Netflix, Spotify, …" autocomplete="off" data-1p-ignore autofocus>`
+	if !strings.Contains(w.Body.String(), want) {
+		t.Fatalf("missing service input with data-1p-ignore")
+	}
+}
