@@ -334,7 +334,8 @@ legend {
   font-size: 0.9rem;
   font-weight: 550;
 }
-label:not(.choice, .swatch) {
+label:not(.choice, .swatch),
+.field {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -606,6 +607,13 @@ dialog {
   width: 59%;
   height: 59%;
   filter: brightness(0) invert(1);
+}
+#edit .inline {
+  gap: 10px;
+}
+#edit .logo {
+  width: 44px;
+  height: 44px;
 }
 .netflix,
 .rtl,
