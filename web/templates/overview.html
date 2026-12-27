@@ -1,4 +1,4 @@
-{{define "logo"}}<span class="logo {{.Logo}}">{{if .Icon}}<img src="/icons/{{.Icon}}" alt="">{{else if .Logo}}<img src="/static/icons/{{.Logo}}.svg" alt="">{{else}}{{.Initial}}{{end}}</span>{{end}}
+{{define "logo"}}<span class="logo{{if .Logo}} {{.Logo}}{{end}}" aria-hidden="true">{{if .Icon}}<img src="/icons/{{.Icon}}" alt="">{{else if .Logo}}<img src="/static/icons/{{.Logo}}.svg" alt="">{{else}}{{.Initial}}{{end}}</span>{{end}}
 
 {{define "row"}}{{template "logo" .}}<span class="grow"><b>{{.Name}}</b><small>{{if .Plan}}{{.Plan}} · {{end}}{{interval .Subscription}}</small>
 </span>

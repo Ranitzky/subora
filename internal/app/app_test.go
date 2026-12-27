@@ -1432,3 +1432,82 @@ func TestDefaultCancellationEnd(t *testing.T) {
 		})
 	}
 }
+
+func TestEditViewServiceIcon(t *testing.T) {
+	a := testApp(t, true)
+	h := a.Handler()
+
+	base := billing.Subscription{
+		Since: "2026-01-01", Created: "2026-01-01",
+		Anchor: "2026-01-01", First: "2026-01-01", Every: 1, Unit: "month",
+		Currency: "EUR", Prices: []billing.Price{{From: "2026-01-01", Cents: 1299}},
+	}
+	cases := []struct {
+		name     string
+		subName  string
+		icon     string
+		wantLogo string
+	}{
+		{
+			name:     "matched brand icon",
+			subName:  "Netflix",
+			wantLogo: `<span class="logo netflix" aria-hidden="true"><img src="/static/icons/netflix.svg" alt=""></span>`,
+		},
+		{
+			name:     "uploaded custom icon",
+			subName:  "Cloud Drive",
+			icon:     "custom123",
+			wantLogo: `<span class="logo" aria-hidden="true"><img src="/icons/custom123" alt=""></span>`,
+		},
+		{
+			name:     "uploaded icon overrides matched brand",
+			subName:  "Netflix",
+			icon:     "override456",
+			wantLogo: `<span class="logo netflix" aria-hidden="true"><img src="/icons/override456" alt=""></span>`,
+		},
+		{
+			name:     "fallback initials",
+			subName:  "Cloud Drive",
+			wantLogo: `<span class="logo" aria-hidden="true">CL</span>`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := base
+			s.ID = token()
+			s.Name = tc.subName
+			s.Icon = tc.icon
+			if err := saveSub(a.db, s); err != nil {
+				t.Fatal(err)
+			}
+			w := requestForm(h, "GET", "/subscriptions?edit="+s.ID, nil, nil)
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d", w.Code)
+			}
+			body := w.Body.String()
+			_, form, ok := strings.Cut(body, `<form action="/subscription" id="edit"`)
+			if !ok {
+				t.Fatal("missing edit form")
+			}
+			wantBlock := tc.wantLogo + "\n      <input id=\"service-name\" name=\"name\""
+			if !strings.Contains(form, wantBlock) {
+				t.Fatalf("expected %q next to service name input", tc.wantLogo)
+			}
+		})
+	}
+
+	t.Run("new subscription omits empty icon", func(t *testing.T) {
+		w := requestForm(h, "GET", "/subscriptions?edit=new", nil, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d", w.Code)
+		}
+		_, form, ok := strings.Cut(w.Body.String(), `<form action="/subscription" id="edit"`)
+		if !ok {
+			t.Fatal("missing edit form")
+		}
+		if strings.Contains(form, `class="logo`) {
+			t.Fatal("did not expect logo placeholder on new subscription form")
+		}
+	})
+}
