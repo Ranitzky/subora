@@ -8,7 +8,7 @@
 {{if .Secure}}
 <form method="post" action="/logout">
   {{template "csrf" .}}
-  <button class="wide">{{template "icon" "log-out"}}{{t "Sign out"}}</button>
+  <button class="wide">{{template "icon" "log-out"}}{{t "signOut"}}</button>
 </form>
 {{end}}
 {{else if eq .Panel "general"}}
@@ -16,12 +16,12 @@
   {{template "csrf" .}}<input type="hidden" name="section" value="general">
   {{template "defaults" .}}
   <label class="choice"><input type="checkbox" name="auto" value="1" {{if .AutoRates}}checked{{end}}>
-  {{t "Refresh ECB rates daily"}}</label>
-  <small>{{t "Only when foreign currencies are in use"}}{{if .RateDate}} · {{.RateDate}}{{end}}</small>
+  {{t "refreshEcbRates"}}</label>
+  <small>{{t "onlyForeignCurrencies"}}{{if .RateDate}} · {{.RateDate}}{{end}}</small>
   {{template "save"}}
 </form>
-<h3>{{t "Exchange rates"}}</h3>
-<small>{{t "Units per EUR. Leave the rate blank to remove an override."}}</small>
+<h3>{{t "exchangeRates"}}</h3>
+<small>{{t "exchangeRatesHint"}}</small>
 {{range $code,$v:=.Manual}}
 <div class="bar">
   <span>{{$code}}</span><b>{{rate $v}}</b>
@@ -30,8 +30,8 @@
 <form action="/settings" method="post" class="stack">
   {{template "csrf" .}}<input type="hidden" name="section" value="rate">
   <div class="pair">
-    <label>{{t "Currency"}}{{template "currency" "USD"}}</label>
-    <label>{{t "Rate"}}<input name="value" inputmode="decimal" placeholder="{{decimal 108}}">
+    <label>{{t "currency"}}{{template "currency" "USD"}}</label>
+    <label>{{t "rate"}}<input name="value" inputmode="decimal" placeholder="{{decimal 108}}">
     </label>
   </div>
   {{template "save"}}
@@ -42,7 +42,7 @@
   {{template "language" .}}
   {{template "theme" .}}
   <fieldset>
-    <legend>{{t "Accent colour"}}</legend>
+    <legend>{{t "accentColour"}}</legend>
     <div class="actions">
       {{range .Accents}}
       <label class="swatch" data-accent="{{.}}" title="{{t .}}"><input type="radio" name="accent" value="{{.}}" aria-label="{{t .}}" {{if eq $.Accent .}}checked{{end}}>
@@ -58,55 +58,55 @@
   {{template "csrf" $}}<input type="hidden" name="section" value="{{$.Panel}}">
   <input type="hidden" name="old" value="{{.}}">
   <input aria-label="{{.}}" name="value" value="{{.}}" maxlength="90" required>
-  <button class="square" aria-label="{{t "Save"}}">{{template "icon" "check"}}</button>
-  <button type="submit" class="square danger" name="remove" value="1" aria-label="{{t "Delete"}}" data-confirm="{{t "Remove and unassign from subscriptions?"}}">{{template "icon" "trash-2"}}</button>
+  <button class="square" aria-label="{{t "save"}}">{{template "icon" "check"}}</button>
+  <button type="submit" class="square danger" name="remove" value="1" aria-label="{{t "delete"}}" data-confirm="{{t "confirmRemoveGroup"}}">{{template "icon" "trash-2"}}</button>
 </form>
 {{end}}
 <form method="post" action="/settings" class="inline">
   {{template "csrf" .}}<input type="hidden" name="section" value="{{.Panel}}">
-  <input name="value" placeholder="{{t "New name"}}" aria-label="{{t "New name"}}" maxlength="90" required>
-  <button>{{template "icon" "plus"}}{{t "Add"}}</button>
+  <input name="value" placeholder="{{t "newName"}}" aria-label="{{t "newName"}}" maxlength="90" required>
+  <button>{{template "icon" "plus"}}{{t "add"}}</button>
 </form>
 {{else if eq .Panel "notifications"}}
 <form action="/settings" method="post" class="stack" data-watch>
   {{template "csrf" .}}<input type="hidden" name="section" value="notifications">
-  <small>{{t "Days before, e.g. 7,3,1 or off"}}</small>
+  <small>{{t "daysBeforeHint"}}</small>
   <div class="pair">
-    <label>{{t "Payments"}}<input name="due" required value="{{.Due}}">
+    <label>{{t "payments"}}<input name="due" required value="{{.Due}}">
     </label>
-    <label>{{t "Trials"}}<input name="trials" required value="{{.Trials}}">
+    <label>{{t "trials"}}<input name="trials" required value="{{.Trials}}">
     </label>
   </div>
-  <label>{{t "Time"}}<input name="clock" type="time" required value="{{.Clock}}">
+  <label>{{t "time"}}<input name="clock" type="time" required value="{{.Clock}}">
   </label>
-  <small>{{t "Blank fields keep existing credentials. Save before testing."}}</small>
+  <small>{{t "credentialsHint"}}</small>
   {{range list "ntfy" "bearer" "webhook" "user" "token"}}
   <label>{{t .}}<input name="{{.}}" type="password" autocomplete="new-password" placeholder="{{if or (and (eq . "ntfy") $.Ntfy) (and (eq . "bearer") $.NtfyToken) (and (eq . "webhook") $.Webhook) (and (eq . "user") $.PushUser) (and (eq . "token") $.PushToken)}}••••••••{{end}}">
   </label>
   <label class="choice"><input type="checkbox" name="{{.}}-clear" value="1">
-  {{t "Clear"}}</label>
+  {{t "clear"}}</label>
   {{end}}
   {{template "save"}}
 </form>
 <form action="/test" method="post" class="actions">
   {{template "csrf" .}}
   {{if .Ntfy}}
-  <button name="channel" value="ntfy">{{t "Test ntfy"}}</button>
+  <button name="channel" value="ntfy">{{t "testNtfy"}}</button>
   {{end}}{{if .Webhook}}
-  <button name="channel" value="webhook">{{t "Test Webhook"}}</button>
+  <button name="channel" value="webhook">{{t "testWebhook"}}</button>
   {{end}}{{if and .PushUser .PushToken}}
-  <button name="channel" value="pushover">{{t "Test Pushover"}}</button>
+  <button name="channel" value="pushover">{{t "testPushover"}}</button>
   {{end}}
 </form>
 <h3>iCal</h3>
 <form action="/settings" method="post" class="stack">
   {{template "csrf" .}}<input type="hidden" name="section" value="feed">
   <label class="choice"><input type="checkbox" name="enabled" value="1" {{if .Feed}}checked{{end}}>
-  {{t "Enable private calendar URL"}}</label>
+  {{t "enableCalendarUrl"}}</label>
   <label class="choice"><input type="checkbox" name="amounts" value="1" {{if .Amounts}}checked{{end}}>
-  {{t "Show amounts"}}</label>
+  {{t "showAmounts"}}</label>
   {{if .Feed}}<input readonly id="feed" aria-label="iCal" value="/feed/{{.Feed}}.ics">
-  <button name="rotate" value="1">{{t "Replace URL"}}</button>
+  <button name="rotate" value="1">{{t "replaceUrl"}}</button>
   {{end}}
   {{template "save"}}
 </form>
@@ -114,35 +114,35 @@
 <form action="/password" method="post" class="stack">
   {{template "csrf" .}}
   {{if .Secure}}
-  <label>{{t "Current password"}}<input type="password" autocomplete="current-password" name="password" required>
+  <label>{{t "currentPassword"}}<input type="password" autocomplete="current-password" name="password" required>
   </label>
   {{else}}
-  <p class="warning">{{t "Anyone who can reach Subora will have full access."}}</p>
+  <p class="warning">{{t "openAccessWarning"}}</p>
   {{end}}
-  <label>{{t "New password"}}<input type="password" autocomplete="new-password" name="new" minlength="12" maxlength="512" placeholder="{{t "At least 12 characters"}}" required>
+  <label>{{t "newPassword"}}<input type="password" autocomplete="new-password" name="new" minlength="12" maxlength="512" placeholder="{{t "passwordPlaceholder"}}" required>
   </label>
-  <button class="primary">{{if .Secure}}{{t "Change password"}}{{else}}{{t "Enable login"}}{{end}}</button>
+  <button class="primary">{{if .Secure}}{{t "changePassword"}}{{else}}{{t "enableLogin"}}{{end}}</button>
   {{if .Secure}}
-  <button class="danger" formnovalidate name="disable" value="1" data-confirm="{{t "Anyone who can reach Subora will have full access."}}">{{t "Disable login"}}</button>
+  <button class="danger" formnovalidate name="disable" value="1" data-confirm="{{t "openAccessWarning"}}">{{t "disableLogin"}}</button>
   {{end}}
 </form>
 {{if .Secure}}
-<h3>{{t "Signed-in devices"}}</h3>
+<h3>{{t "signedInDevices"}}</h3>
 {{range .Devices}}
 <form class="inline" method="post" action="/revoke">
   {{template "csrf" $}}<input type="hidden" name="hash" value="{{.Hash}}">
-  <small class="grow">{{if .Current}}<b>{{t "This device"}}</b><br>{{end}}{{.Name}}</small>
-  <button>{{t "Revoke"}}</button>
+  <small class="grow">{{if .Current}}<b>{{t "thisDevice"}}</b><br>{{end}}{{.Name}}</small>
+  <button>{{t "revoke"}}</button>
 </form>
 {{end}}{{end}}
 {{else if eq .Panel "data"}}{{template "data" .}}
 {{else if eq .Panel "about"}}
 <h3>Subora · {{.Version}}</h3>
-<a class="link" href="https://github.com/ranitzky/subora/releases" rel="noreferrer" target="_blank">{{t "Release notes"}} {{.Latest}}{{template "icon" "external-link"}}</a>
+<a class="link" href="https://github.com/ranitzky/subora/releases" rel="noreferrer" target="_blank">{{t "releaseNotes"}} {{.Latest}}{{template "icon" "external-link"}}</a>
 <form action="/settings" method="post" class="stack">
   {{template "csrf" .}}<input type="hidden" name="section" value="about">
   <label class="choice"><input type="checkbox" name="updates" value="1" {{if .Updates}}checked{{end}}>
-  {{t "Check GitHub daily for updates"}}</label>
+  {{t "checkUpdates"}}</label>
   {{template "save"}}
 </form>
 {{end}}{{end}}

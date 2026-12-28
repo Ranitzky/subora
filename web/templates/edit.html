@@ -4,7 +4,7 @@
   {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
   <input type="hidden" name="action" value="save">
   <div class="field">
-    <label for="service-name">{{t "Service"}}</label>
+    <label for="service-name">{{t "service"}}</label>
     <div class="inline">
       {{if .ID}}{{template "logo" .}}{{end}}
       <input id="service-name" name="name" list="services" required value="{{.Name}}" maxlength="100" placeholder="Netflix, Spotify, …" autocomplete="off" data-1p-ignore autofocus>
@@ -15,31 +15,31 @@
     {{end}}
   </datalist>
   <div class="pair">
-    <label><span id="price-label" {{if gt .Trial $.Today}}hidden{{end}}>{{t "Price"}}</span><span id="regular-price-label" {{if not (gt .Trial $.Today)}}hidden{{end}}>{{t "Regular price"}}</span><input name="amount" required inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}" value="{{if .ID}}{{decimal .Regular}}{{end}}">
+    <label><span id="price-label" {{if gt .Trial $.Today}}hidden{{end}}>{{t "price"}}</span><span id="regular-price-label" {{if not (gt .Trial $.Today)}}hidden{{end}}>{{t "regularPrice"}}</span><input name="amount" required inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}" value="{{if .ID}}{{decimal .Regular}}{{end}}">
     </label>
-    <label>{{t "Currency"}}{{if .ID}}<input name="currency" readonly value="{{.Currency}}">
+    <label>{{t "currency"}}{{if .ID}}<input name="currency" readonly value="{{.Currency}}">
     {{else}}{{template "currency" .Currency}}{{end}}</label>
   </div>
   {{if .ID}}
-  <label id="effective-wrap" {{if gt .Trial $.Today}}hidden{{end}}>{{t "New price from"}}<input type="date" name="effective" min="{{.Since}}">
-    <small>{{t "Leave blank for today."}}</small>
+  <label id="effective-wrap" {{if gt .Trial $.Today}}hidden{{end}}>{{t "newPriceFrom"}}<input type="date" name="effective" min="{{.Since}}">
+    <small>{{t "leaveBlankForToday"}}</small>
   </label>
   {{end}}
   <div class="pair">
-    <label>{{t "Interval"}}
+    <label>{{t "interval"}}
     <select name="cycle">
       {{range $.Cycles}}<option value="{{.}}" {{if eq (cycle $.Focus.Subscription) .}}selected{{end}}>{{t .}}</option>
       {{end}}
     </select>
     </label>
-    <label>{{t "Start date"}}<input type="date" required name="since" min="{{if and .ID (lt .Since $.MinStart)}}{{.Since}}{{else}}{{$.MinStart}}{{end}}" data-min-start="{{$.MinStart}}" value="{{.Since}}" aria-describedby="start-error">
+    <label>{{t "startDate"}}<input type="date" required name="since" min="{{if and .ID (lt .Since $.MinStart)}}{{.Since}}{{else}}{{$.MinStart}}{{end}}" data-min-start="{{$.MinStart}}" value="{{.Since}}" aria-describedby="start-error">
     </label>
   </div>
-  <small id="start-error" class="danger" role="alert" data-too-early="{{printf (t "Choose a start date on or after %s.") (date $.MinStart)}}" hidden></small>
+  <small id="start-error" class="danger" role="alert" data-too-early="{{printf (t "startDateTooEarly") (date $.MinStart)}}" hidden></small>
   <div class="pair" id="custom">
-    <label>{{t "Every"}}<input name="every" type="number" min="1" max="365" value="{{.Every}}">
+    <label>{{t "every"}}<input name="every" type="number" min="1" max="365" value="{{.Every}}">
     </label>
-    <label>{{t "Unit"}}
+    <label>{{t "unit"}}
     <select name="unit">
       {{range $.Units}}<option value="{{.}}" {{if eq $.Focus.Unit .}}selected{{end}}>{{t (printf "%ss" .)}}</option>
       {{end}}
@@ -49,68 +49,68 @@
   <small id="schedule-preview" aria-live="polite" data-today="{{$.Today}}">{{template "schedule-preview" $.Schedule}}</small>
   {{if or (not .ID) (gt .Trial $.Today)}}
   <label class="choice"><input name="trial" type="checkbox" value="1" {{if gt .Trial $.Today}}checked{{end}}>
-  {{t "Trial period"}}</label>
+  {{t "trialPeriod"}}</label>
   <div class="stack trial-box" id="trial-fields" {{if not (gt .Trial $.Today)}}hidden{{end}}>
     <div class="pair">
-      <label>{{t "Trial price"}}<input name="trial_amount" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}" value="{{if .TrialCents}}{{decimal .TrialCents}}{{end}}">
+      <label>{{t "trialPrice"}}<input name="trial_amount" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}" value="{{if .TrialCents}}{{decimal .TrialCents}}{{end}}">
       </label>
-      <label id="trial-mode-wrap" {{if not (and (gt .Trial $.Today) .PaidTrial)}}hidden{{end}}>{{t "Trial billing"}}
+      <label id="trial-mode-wrap" {{if not (and (gt .Trial $.Today) .PaidTrial)}}hidden{{end}}>{{t "trialBilling"}}
       <select name="trial_mode">
-        <option value="recurring" {{if not .TrialOnce}}selected{{end}}>{{t "Per interval"}}</option>
-        <option value="once" {{if .TrialOnce}}selected{{end}}>{{t "One-time"}}</option>
+        <option value="recurring" {{if not .TrialOnce}}selected{{end}}>{{t "perInterval"}}</option>
+        <option value="once" {{if .TrialOnce}}selected{{end}}>{{t "oneTime"}}</option>
       </select>
       </label>
     </div>
-    <small id="trial-free-hint" {{if and (gt .Trial $.Today) .PaidTrial}}hidden{{end}}>{{t "Leave blank or 0 for a free trial."}}</small>
+    <small id="trial-free-hint" {{if and (gt .Trial $.Today) .PaidTrial}}hidden{{end}}>{{t "trialFreeHint"}}</small>
     <div class="pair">
-      <label>{{t "Trial duration"}}<input name="trial_every" type="number" min="1" max="365">
+      <label>{{t "trialDuration"}}<input name="trial_every" type="number" min="1" max="365">
       </label>
-      <label>{{t "Unit"}}
+      <label>{{t "unit"}}
       <select name="trial_unit">
         {{range $.Units}}<option value="{{.}}" {{if eq $.Focus.Unit .}}selected{{end}}>{{t (printf "%ss" .)}}</option>
         {{end}}
       </select>
       </label>
     </div>
-    <label>{{t "Regular price from"}}<input type="date" name="trial_end" value="{{if gt .Trial $.Today}}{{.Trial}}{{end}}" aria-describedby="trial-end-error">
-      <small id="trial-end-error" class="danger" role="alert" data-too-early="{{t "Choose a date after the start date."}}" data-before-today="{{t "Choose today or a later date."}}" hidden></small>
+    <label>{{t "regularPriceFrom"}}<input type="date" name="trial_end" value="{{if gt .Trial $.Today}}{{.Trial}}{{end}}" aria-describedby="trial-end-error">
+      <small id="trial-end-error" class="danger" role="alert" data-too-early="{{t "dateAfterStart"}}" data-before-today="{{t "dateTodayOrLater"}}" hidden></small>
     </label>
   </div>
   {{end}}
-  <label>{{t "Category"}}
+  <label>{{t "category"}}
   <select name="category">
-    <option value="">{{t "Unassigned"}}</option>
+    <option value="">{{t "unassigned"}}</option>
     {{range $.Config.Categories}}<option {{if eq $.Focus.Category .}}selected{{end}}>{{.}}</option>
     {{end}}
   </select>
   </label>
   <details>
-    <summary>{{t "More details"}}</summary>
+    <summary>{{t "moreDetails"}}</summary>
     <div class="stack">
-      <label>{{t "Plan"}}<input name="plan" value="{{.Plan}}">
+      <label>{{t "plan"}}<input name="plan" value="{{.Plan}}">
       </label>
-      <label>{{t "Payment method"}}
+      <label>{{t "paymentMethod"}}
       <select name="method">
-        <option value="">{{t "Unassigned"}}</option>
+        <option value="">{{t "unassigned"}}</option>
         {{range $.Methods}}<option {{if eq $.Focus.Method .}}selected{{end}}>{{.}}</option>
         {{end}}
       </select>
       </label>
-      <label id="anchor-wrap" {{if gt .Trial $.Today}}hidden{{end}}>{{t "Next payment override"}}<input type="date" name="anchor" min="{{$.Today}}" value="{{$.OverrideNext}}">
-      <small>{{t "Leave blank to calculate from start date and interval."}}</small>
+      <label id="anchor-wrap" {{if gt .Trial $.Today}}hidden{{end}}>{{t "nextPaymentOverride"}}<input type="date" name="anchor" min="{{$.Today}}" value="{{$.OverrideNext}}">
+      <small>{{t "nextPaymentOverrideHint"}}</small>
       </label>
-      <label>{{t "Reminders"}}<input name="reminder" value="{{.Reminder}}" placeholder="{{t "Use default"}}">
-      <small>{{t "Days before, e.g. 7,3,1 or off"}}</small>
+      <label>{{t "reminders"}}<input name="reminder" value="{{.Reminder}}" placeholder="{{t "useDefault"}}">
+      <small>{{t "daysBeforeHint"}}</small>
       </label>
-      <label>{{t "Management URL"}}<input type="url" name="link" value="{{.Link}}" placeholder="https://">
+      <label>{{t "managementUrl"}}<input type="url" name="link" value="{{.Link}}" placeholder="https://">
       </label>
-      <label>{{t "Notes"}}<textarea name="notes" rows="3">{{.Notes}}</textarea></label>
-      <label>{{t "Custom icon"}}<input type="file" name="icon" accept="image/png,image/jpeg">
+      <label>{{t "notes"}}<textarea name="notes" rows="3">{{.Notes}}</textarea></label>
+      <label>{{t "customIcon"}}<input type="file" name="icon" accept="image/png,image/jpeg">
       <small>PNG / JPEG · 1 MB · 1024 × 1024 px</small>
       </label>
       {{if .Icon}}
       <label class="choice"><input type="checkbox" name="removeIcon" value="1">
-      {{t "Remove icon"}}</label>
+      {{t "removeIcon"}}</label>
       {{end}}
     </div>
   </details>
@@ -119,7 +119,7 @@
 {{if .ID}}
 {{if $.History}}
 <details id="payment-history">
-  <summary>{{t "Payment history"}} · {{len $.History}} {{if eq (len $.History) 1}}{{t "payment"}}{{else}}{{t "payments"}}{{end}} · {{money $.HistoryTotal $.Focus.Currency}}</summary>
+  <summary>{{t "paymentHistory"}} · {{if eq (len $.History) 1}}{{t "onePayment"}}{{else}}{{printf (t "manyPayments") (len $.History)}}{{end}} · {{money $.HistoryTotal $.Focus.Currency}}</summary>
   {{range $.History}}
   <div class="bar">
     <span class="grow">{{date .Day}}</span><b>{{money .Cents $.Focus.Currency}}</b>
@@ -128,12 +128,12 @@
 </details>
 {{end}}
 <details id="price-history">
-  <summary>{{t "Price history"}}</summary>
+  <summary>{{t "priceHistory"}}</summary>
   {{$shown := false}}
   {{if and .PaidTrial (ge .Since $.HistoryStart)}}
   {{$shown = true}}
   <div class="bar">
-    <span class="grow">{{date .Since}} · {{t "trial"}}{{if .TrialOnce}} ({{t "One-time"}}){{end}}</span><b>{{money .TrialCents $.Focus.Currency}}</b>
+    <span class="grow">{{date .Since}} · {{t "trial"}}{{if .TrialOnce}} ({{t "oneTime"}}){{end}}</span><b>{{money .TrialCents $.Focus.Currency}}</b>
   </div>
   {{end}}
   {{range $index, $price := .Prices}}
@@ -148,43 +148,43 @@
       {{template "csrf" $}}
       <input type="hidden" name="id" value="{{$.Focus.ID}}">
       <input type="hidden" name="from" value="{{.From}}">
-      <button class="square danger" name="action" value="remove-price" data-confirm="{{t "Remove this price change?"}}" aria-label="{{t "Remove price change"}} · {{date .From}}">{{template "icon" "trash-2"}}</button>
+      <button class="square danger" name="action" value="remove-price" data-confirm="{{t "confirmRemovePriceChange"}}" aria-label="{{t "removePriceChange"}} · {{date .From}}">{{template "icon" "trash-2"}}</button>
     </form>
     {{end}}
   </div>
   {{end}}
   {{end}}
-  {{if not $shown}}<p class="subtle">{{t "No price entries in the last 12 months."}}</p>{{end}}
+  {{if not $shown}}<p class="subtle">{{t "noPriceEntries"}}</p>{{end}}
 </details>
 <div class="stack section">
   <div class="bar">
-    <h3>{{t .Status}}{{if .End}} · {{date .End}}{{end}}{{if $.ActivePeriod}}{{if $.ActivePeriod.Cents}} · {{t "discounted"}}{{else if .End}} · {{t "free"}}{{end}}{{if not .End}} · {{t "Regular from"}} {{date $.ActivePeriod.Until}}{{end}}{{end}}</h3>
+    <h3>{{t .Status}}{{if .End}} · {{date .End}}{{end}}{{if $.ActivePeriod}}{{if $.ActivePeriod.Cents}} · {{t "discounted"}}{{else if .End}} · {{t "free"}}{{end}}{{if not .End}} · {{t "regularFrom"}} {{date $.ActivePeriod.Until}}{{end}}{{end}}</h3>
     {{if .Manage}}
-    <a class="link" href="{{.Manage}}" target="_blank" rel="noopener noreferrer">{{t "Manage service"}}{{template "icon" "external-link"}}</a>
+    <a class="link" href="{{.Manage}}" target="_blank" rel="noopener noreferrer">{{t "manageService"}}{{template "icon" "external-link"}}</a>
     {{end}}
   </div>
   <form class="actions" action="/subscription" method="post">
     {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
     {{if or (eq .Status "active") (eq .Status "trial") (eq .Status "free")}}
-    <button name="action" value="pause">{{template "icon" "pause"}}{{t "Pause"}}</button>
+    <button name="action" value="pause">{{template "icon" "pause"}}{{t "pause"}}</button>
     {{else}}
-    <button name="action" value="resume">{{template "icon" "circle-play"}}{{t "Reactivate"}}</button>
+    <button name="action" value="resume">{{template "icon" "circle-play"}}{{t "reactivate"}}</button>
     {{end}}
     {{if ne .Status "ended"}}
-    <button name="action" value="archive">{{t "Archive"}}</button>
+    <button name="action" value="archive">{{t "archive"}}</button>
     {{end}}
-    <button class="danger" name="action" value="delete" data-confirm="{{t "Delete permanently?"}}">{{template "icon" "trash-2"}}{{t "Delete"}}</button>
+    <button class="danger" name="action" value="delete" data-confirm="{{t "confirmDelete"}}">{{template "icon" "trash-2"}}{{t "delete"}}</button>
   </form>
   {{if $.UpcomingPeriods}}
   <div id="active-periods">
     {{range $.UpcomingPeriods}}
     <div class="bar">
-      <span class="grow">{{date .From}} – {{date .Until}} · {{if .Cents}}{{money .Cents $.Focus.Currency}}{{if .Once}} ({{t "One-time"}}){{end}}{{else}}{{t "free"}}{{end}}</span>
+      <span class="grow">{{date .From}} – {{date .Until}} · {{if .Cents}}{{money .Cents $.Focus.Currency}}{{if .Once}} ({{t "oneTime"}}){{end}}{{else}}{{t "free"}}{{end}}</span>
       <form action="/subscription" method="post">
         {{template "csrf" $}}
         <input type="hidden" name="id" value="{{$.Focus.ID}}">
         <input type="hidden" name="from" value="{{.From}}">
-        <button class="square danger" name="action" value="remove-period" data-confirm="{{t "Remove this period?"}}" aria-label="{{t "Remove period"}} · {{date .From}}">{{template "icon" "trash-2"}}</button>
+        <button class="square danger" name="action" value="remove-period" data-confirm="{{t "confirmRemovePeriod"}}" aria-label="{{t "removePeriod"}} · {{date .From}}">{{template "icon" "trash-2"}}</button>
       </form>
     </div>
     {{end}}
@@ -192,26 +192,26 @@
   {{end}}
   {{if or (ne .Status "ended") $.PastPeriods}}
   <details id="periods">
-    <summary>{{t "Free or discounted period"}}</summary>
+    <summary>{{t "freeOrDiscountedPeriod"}}</summary>
     {{if ne .Status "ended"}}
     <form method="post" action="/subscription" id="period-form" class="stack">
       {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
       <input type="hidden" name="action" value="add-period">
       <div class="pair">
-        <label>{{t "Period price"}}<input name="period_amount" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}">
+        <label>{{t "periodPrice"}}<input name="period_amount" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="{{decimal 0}}">
         </label>
-        <label id="period-mode-wrap" hidden>{{t "Billing"}}
+        <label id="period-mode-wrap" hidden>{{t "billing"}}
         <select name="period_mode" disabled>
-          <option value="recurring">{{t "Per interval"}}</option>
-          <option value="once">{{t "One-time"}}</option>
+          <option value="recurring">{{t "perInterval"}}</option>
+          <option value="once">{{t "oneTime"}}</option>
         </select>
         </label>
       </div>
-      <small id="period-free-hint">{{t "Leave blank or 0 to skip payments."}}</small>
+      <small id="period-free-hint">{{t "periodFreeHint"}}</small>
       <div class="pair">
-        <label>{{t "Duration"}}<input name="period_every" type="number" min="1" max="365" value="{{$.DefaultPeriodEvery}}">
+        <label>{{t "duration"}}<input name="period_every" type="number" min="1" max="365" value="{{$.DefaultPeriodEvery}}">
         </label>
-        <label>{{t "Unit"}}
+        <label>{{t "unit"}}
         <select name="period_unit">
           {{range $.Units}}<option value="{{.}}" {{if eq $.DefaultPeriodUnit .}}selected{{end}}>{{t (printf "%ss" .)}}</option>
           {{end}}
@@ -219,29 +219,29 @@
         </label>
       </div>
       <div class="pair">
-        <label>{{t "Start date"}}<input type="date" name="period_from" required min="{{$.PeriodMinStart}}"{{if .End}} max="{{.End}}"{{end}} value="{{$.DefaultPeriodFrom}}" aria-describedby="period-from-error">
+        <label>{{t "startDate"}}<input type="date" name="period_from" required min="{{$.PeriodMinStart}}"{{if .End}} max="{{.End}}"{{end}} value="{{$.DefaultPeriodFrom}}" aria-describedby="period-from-error">
         </label>
-        <label>{{t "Regular from"}}<input type="date" name="period_until" required{{if $.PeriodMaxEnd}} max="{{$.PeriodMaxEnd}}"{{end}} value="{{$.DefaultPeriodUntil}}" aria-describedby="period-until-error">
+        <label>{{t "regularFrom"}}<input type="date" name="period_until" required{{if $.PeriodMaxEnd}} max="{{$.PeriodMaxEnd}}"{{end}} value="{{$.DefaultPeriodUntil}}" aria-describedby="period-until-error">
         </label>
       </div>
-      <small id="period-from-error" class="danger" role="alert" data-too-early="{{printf (t "Choose a date on or after %s.") (date $.PeriodMinStart)}}" hidden></small>
-      <small id="period-until-error" class="danger" role="alert" data-too-early="{{t "Choose a date after the start date."}}" hidden></small>
+      <small id="period-from-error" class="danger" role="alert" data-too-early="{{printf (t "dateOnOrAfter") (date $.PeriodMinStart)}}" hidden></small>
+      <small id="period-until-error" class="danger" role="alert" data-too-early="{{t "dateAfterStart"}}" hidden></small>
       <label class="choice"><input type="checkbox" name="period_shift" value="1" {{if $.DefaultPeriodShift}}checked{{end}}>
-      {{t "Shift next billing date to this date"}}</label>
-      <button>{{template "icon" "plus"}}{{t "Add period"}}</button>
+      {{t "shiftNextBillingDate"}}</label>
+      <button>{{template "icon" "plus"}}{{t "addPeriod"}}</button>
     </form>
     {{end}}
     {{if $.PastPeriods}}
     <div class="stack" id="past-periods">
-      <small>{{t "Past periods"}}</small>
+      <small>{{t "pastPeriods"}}</small>
       {{range $.PastPeriods}}
       <div class="bar">
-        <span class="grow">{{date .From}} – {{date .Until}} · {{if .Cents}}{{money .Cents $.Focus.Currency}}{{if .Once}} ({{t "One-time"}}){{end}}{{else}}{{t "free"}}{{end}}</span>
+        <span class="grow">{{date .From}} – {{date .Until}} · {{if .Cents}}{{money .Cents $.Focus.Currency}}{{if .Once}} ({{t "oneTime"}}){{end}}{{else}}{{t "free"}}{{end}}</span>
         <form action="/subscription" method="post">
           {{template "csrf" $}}
           <input type="hidden" name="id" value="{{$.Focus.ID}}">
           <input type="hidden" name="from" value="{{.From}}">
-          <button class="square danger" name="action" value="remove-period" data-confirm="{{t "Remove this period?"}}" aria-label="{{t "Remove period"}} · {{date .From}}">{{template "icon" "trash-2"}}</button>
+          <button class="square danger" name="action" value="remove-period" data-confirm="{{t "confirmRemovePeriod"}}" aria-label="{{t "removePeriod"}} · {{date .From}}">{{template "icon" "trash-2"}}</button>
         </form>
       </div>
       {{end}}
@@ -251,17 +251,17 @@
   {{end}}
   {{if ne .Status "ended"}}
   <details>
-    <summary>{{t "Mark as cancelled"}}</summary>
+    <summary>{{t "markCancelled"}}</summary>
     <form method="post" action="/subscription" class="stack">
       {{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}">
-      <p>{{t "Cancel with the provider first. Subora only records the end date."}}</p>
-      <label>{{t "Last day of access"}}<input type="date" name="end" required value="{{if .End}}{{.End}}{{else}}{{$.DefaultEnd}}{{end}}">
+      <p>{{t "cancelProviderHint"}}</p>
+      <label>{{t "lastDayOfAccess"}}<input type="date" name="end" required value="{{if .End}}{{.End}}{{else}}{{$.DefaultEnd}}{{end}}">
       </label>
-      <button name="action" value="cancel">{{t "Confirm cancellation"}}</button>
+      <button name="action" value="cancel">{{t "confirmCancellation"}}</button>
     </form>
   </details>
   {{end}}
 </div>
 {{end}}{{end}}{{end}}
 
-{{define "schedule-preview"}}{{if .Next}}{{t "Next payment"}}: {{date .Next}}{{if eq .Past 1}} · {{t "1 past payment"}}{{else if gt .Past 1}} · {{printf (t "%d past payments") .Past}}{{end}}{{end}}{{end}}
+{{define "schedule-preview"}}{{if .Next}}{{t "nextPayment"}}: {{date .Next}}{{if eq .Past 1}} · {{t "onePastPayment"}}{{else if gt .Past 1}} · {{printf (t "manyPastPayments") .Past}}{{end}}{{end}}{{end}}

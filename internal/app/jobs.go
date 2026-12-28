@@ -56,9 +56,9 @@ func reminders(subs []billing.Subscription, c Config, now time.Time) []notice {
 		}
 		periodEndLabel := func(free bool) string {
 			if free {
-				return choose(c.Language, "Free period ends", "Kostenloser Zeitraum endet")
+				return translate(c.Language, "freePeriodEnds")
 			}
-			return choose(c.Language, "Discounted period ends", "Rabattzeitraum endet")
+			return translate(c.Language, "discountedPeriodEnds")
 		}
 		endLeads := trials
 		if len(endLeads) == 0 {
@@ -82,10 +82,10 @@ func reminders(subs []billing.Subscription, c Config, now time.Time) []notice {
 		}
 		s.Occurrences(today, today.Add(horizon+1), func(d billing.Day, price int64) bool {
 			leads := payments
-			label := choose(c.Language, "Payment", "Zahlung")
+			label := translate(c.Language, "payment")
 			if trialDue != "" && d == trialDue {
 				leads = trials
-				label = choose(c.Language, "Trial ends", "Testphase endet")
+				label = translate(c.Language, "trialEnds")
 			} else if isFree, ok := periodEnds[d]; ok {
 				leads = endLeads
 				label = periodEndLabel(isFree)

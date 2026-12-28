@@ -66,7 +66,7 @@ func (c Config) valid() bool {
 			}
 		}
 	}
-	return billing.Currency(c.Currency) && (c.Language == "de" || c.Language == "en") && slices.Contains([]string{"light", "dark", "system"}, c.Theme) && slices.Contains([]string{"mint", "blue", "violet", "orange", "rose"}, c.Accent) && c.Retention >= 1 && c.Retention <= 365 && (c.Feed == "" || safeID.MatchString(c.Feed))
+	return billing.Currency(c.Currency) && hasLocale(c.Language) && slices.Contains([]string{"light", "dark", "system"}, c.Theme) && slices.Contains([]string{"mint", "blue", "violet", "orange", "rose"}, c.Accent) && c.Retention >= 1 && c.Retention <= 365 && (c.Feed == "" || safeID.MatchString(c.Feed))
 }
 
 func rate(raw string) (int64, error) {
