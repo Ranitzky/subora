@@ -140,7 +140,7 @@ func browserLanguage(r *http.Request) string {
 	for preference := range strings.SplitSeq(strings.Join(r.Header.Values("Accept-Language"), ","), ",") {
 		tag, weight, weighted := strings.Cut(preference, ";")
 		lang, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(tag)), "-")
-		if lang != "de" && lang != "en" {
+		if !hasLocale(lang) {
 			continue
 		}
 		quality := 1.0
@@ -175,7 +175,7 @@ func (a *App) route(w http.ResponseWriter, r *http.Request, stamp string) error 
 		if lang == "" {
 			lang = q.Get("lang")
 		}
-		if lang != "en" && lang != "de" {
+		if !hasLocale(lang) {
 			lang = browserLanguage(r)
 		}
 		c = defaults(lang)

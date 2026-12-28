@@ -77,6 +77,8 @@ Restoring replaces subscription data, settings and icons, preserves this install
 
 See [Working on Subora](AGENTS.md) for local setup, development and test commands, and a map of the codebase.
 
+Translations live in `web/locales/<language-tag>.json` with a native `name` and a `messages` map. Subora loads embedded locale files automatically at startup, and `go test ./...` verifies key parity across all languages.
+
 The benchmark renders all four screens through the HTTP handler using 1,000 subscriptions with a local SQLite database. It reports p95 processing time without network latency. Target budgets are under 50 ms for typical pages, 40 MB idle memory, 50 MB per image, one second to start and 30 KB JavaScript / 25 KB CSS compressed.
 
 Selected embedded brand symbols come from [Simple Icons](web/static/icons/LICENSE.md). Interface symbols are from [Lucide](web/static/LICENSE-lucide.txt). Trademarks belong to their respective owners.

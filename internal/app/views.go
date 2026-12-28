@@ -3,10 +3,8 @@ package app
 import (
 	"bytes"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"html/template"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,6 +30,7 @@ type item struct {
 
 type group struct {
 	Name         string
+	Unassigned   bool
 	Sum          int64
 	Start, Share int
 }
@@ -72,7 +71,11 @@ func (a *App) previewSchedule(w http.ResponseWriter, r *http.Request, c Config) 
 		})
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	return a.views[c.Language].ExecuteTemplate(w, "schedule-preview", preview)
+	tmpl := a.views[c.Language]
+	if tmpl == nil {
+		tmpl = a.views["en"]
+	}
+	return tmpl.ExecuteTemplate(w, "schedule-preview", preview)
 }
 
 type view struct {
@@ -85,7 +88,7 @@ type view struct {
 	DefaultPeriodUnit                                                               string
 	DefaultPeriodShift                                                              bool
 	Query                                                                           url.Values
-	Nav, Sections                                                                   []option
+	Languages, Nav, Sections, Sorts                                                 []option
 	Devices                                                                         []device
 	CSV                                                                             csvPreview
 	Statuses, Cycles, Units, Accents, Week                                          []string
@@ -112,10 +115,36 @@ func choose(lang, en, de string) string {
 	return en
 }
 
-var months = []string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}
+var monthKeys = []string{
+	"january", "february", "march", "april", "may", "june",
+	"july", "august", "september", "october", "november", "december",
+}
+var weekdayKeys = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+var columnKeys = map[string]string{
+	"name":     "name",
+	"amount":   "amount",
+	"currency": "currency",
+	"next":     "nextPayment",
+	"every":    "every",
+	"unit":     "interval",
+	"plan":     "plan",
+	"category": "category",
+	"method":   "paymentMethod",
+	"since":    "startDate",
+	"link":     "link",
+	"notes":    "notes",
+	"reminder": "reminders",
+	"status":   "status",
+	"end":      "endDate",
+}
 
 func monthName(lang string, t time.Time) string {
-	return choose(lang, t.Month().String(), months[int(t.Month())-1])
+	return translate(lang, monthKeys[int(t.Month())-1])
+}
+
+func monthShort(lang string, t time.Time) string {
+	r := []rune(monthName(lang, t))
+	return string(r[:min(3, len(r))])
 }
 
 func dateLabel(lang string, d billing.Day) string {
@@ -143,23 +172,16 @@ func money(lang string, n int64, currency string) string {
 
 func templates() (map[string]*template.Template, error) {
 	result := map[string]*template.Template{}
-	for _, lang := range []string{"en", "de"} {
-		raw, err := fs.ReadFile(web.Files, "locales/"+lang+".json")
-		if err != nil {
-			return nil, err
-		}
-		dict := map[string]string{}
-		if err = json.Unmarshal(raw, &dict); err != nil {
-			return nil, err
-		}
-		tr := func(s string) string {
-			if v, ok := dict[s]; ok {
-				return v
-			}
-			return s
-		}
+	for lang := range locales {
+		tr := func(key string) string { return translate(lang, key) }
 		funcs := template.FuncMap{
 			"t": tr, "list": func(s ...string) []string { return s },
+			"col": func(name string) string {
+				if key, ok := columnKeys[name]; ok {
+					return key
+				}
+				return name
+			},
 			"money": func(n int64, c string) string { return money(lang, n, c) },
 			"decimal": func(n int64) string {
 				return choose(lang, billing.Decimal(n), strings.Replace(billing.Decimal(n), ".", ",", 1))
@@ -170,7 +192,7 @@ func templates() (map[string]*template.Template, error) {
 					return "—"
 				}
 				t := d.Time()
-				return choose(lang, t.Format("Jan 2"), fmt.Sprintf("%d. %s", t.Day(), string([]rune(monthName(lang, t))[:3])))
+				return choose(lang, fmt.Sprintf("%s %d", monthShort(lang, t), t.Day()), fmt.Sprintf("%d. %s", t.Day(), monthShort(lang, t)))
 			},
 			"day": func(d billing.Day) int { return d.Time().Day() },
 			"rate": func(n int64) string {
@@ -179,7 +201,7 @@ func templates() (map[string]*template.Template, error) {
 			"cycle": cycleKey, "interval": func(s billing.Subscription) string {
 				key := cycleKey(s)
 				if key == "custom" {
-					return fmt.Sprintf("%s %d %s", tr("Every"), s.Every, tr(s.Unit+"s"))
+					return fmt.Sprintf("%s %d %s", tr("every"), s.Every, tr(s.Unit+"s"))
 				}
 				return tr(key)
 			},
@@ -197,27 +219,36 @@ func templates() (map[string]*template.Template, error) {
 func (a *App) newView(r *http.Request, c Config, stamp, screen string, secure bool) view {
 	today := billing.Date(c.now(a.now()))
 	v := view{Config: c, Path: r.URL.Path, Query: r.URL.Query(), Screen: screen, Secure: secure, CSRF: stamp, Today: today, MinStart: earliestStart(today), HistoryStart: billing.HistoryStart(today), Version: Version, Update: c.Updates && c.Latest != "" && c.Latest != Version}
+	v.Languages = languageOptions
 	v.Nav = []option{
-		{"/", "Overview", "layout-dashboard"},
-		{"/subscriptions", "Subscriptions", "layers"},
-		{"/calendar", "Calendar", "calendar-days"},
-		{"/stats", "Statistics", "chart-no-axes-column"},
+		{"/", "overview", "layout-dashboard"},
+		{"/subscriptions", "subscriptions", "layers"},
+		{"/calendar", "calendar", "calendar-days"},
+		{"/stats", "statistics", "chart-no-axes-column"},
 	}
 	v.Sections = []option{
-		{"general", "General", "sliders-horizontal"},
-		{"display", "Appearance", "palette"},
-		{"category", "Categories", "tag"},
-		{"method", "Payment methods", "credit-card"},
-		{"notifications", "Notifications", "bell"},
-		{"security", "Security", "shield-check"},
-		{"data", "Data & backups", "database"},
-		{"about", "About Subora", "info"},
+		{"general", "general", "sliders-horizontal"},
+		{"display", "appearance", "palette"},
+		{"category", "categories", "tag"},
+		{"method", "paymentMethods", "credit-card"},
+		{"notifications", "notifications", "bell"},
+		{"security", "security", "shield-check"},
+		{"data", "dataBackups", "database"},
+		{"about", "aboutSubora", "info"},
+	}
+	v.Sorts = []option{
+		{"next", "nextPayment", ""},
+		{"name", "name", ""},
+		{"price", "price", ""},
 	}
 	v.Statuses = []string{"active", "trial", "free", "discounted", "paused", "cancelled", "ended"}
 	v.Cycles = []string{"1-week", "1-month", "3-month", "6-month", "1-year", "custom"}
 	v.Units = []string{"day", "week", "month", "year"}
 	v.Accents = []string{"mint", "blue", "violet", "orange", "rose"}
-	v.Week = strings.Fields(choose(c.Language, "Mon Tue Wed Thu Fri Sat Sun", "Mo Di Mi Do Fr Sa So"))
+	v.Week = make([]string, len(weekdayKeys))
+	for i, key := range weekdayKeys {
+		v.Week[i] = translate(c.Language, key)
+	}
 	for _, o := range v.Nav {
 		if v.Path == o.Key {
 			v.Title = o.Text
@@ -263,13 +294,13 @@ func (v view) Section() string {
 			return o.Text
 		}
 	}
-	return "Settings"
+	return "settings"
 }
 
 func (a *App) screen(w http.ResponseWriter, r *http.Request, stamp string, c Config, screen string, secure bool) error {
 	v := a.newView(r, c, stamp, screen, secure)
 	if screen == "setup" {
-		v.Title = "Set up Subora"
+		v.Title = "setupTitle"
 	}
 	if screen == "app" {
 		if v.Panel != "" && v.Panel != "settings" {
@@ -304,8 +335,12 @@ func (a *App) screen(w http.ResponseWriter, r *http.Request, stamp string, c Con
 }
 
 func (a *App) render(w http.ResponseWriter, v view) error {
+	tmpl := a.views[v.Language]
+	if tmpl == nil {
+		tmpl = a.views["en"]
+	}
 	var buf bytes.Buffer
-	if err := a.views[v.Language].ExecuteTemplate(&buf, "page", v); err != nil {
+	if err := tmpl.ExecuteTemplate(&buf, "page", v); err != nil {
 		return fmt.Errorf("render: %w", err)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -315,7 +350,7 @@ func (a *App) render(w http.ResponseWriter, v view) error {
 
 func (a *App) renderError(w http.ResponseWriter, r *http.Request, code int) {
 	c, _, _ := settings(a.db)
-	if c.Language == "" {
+	if !hasLocale(c.Language) {
 		c = defaults(browserLanguage(r))
 	}
 	v := a.newView(r, c, "", "error", false)
@@ -529,10 +564,12 @@ func groups(data map[string]int64) []group {
 	var total int64
 	var result []group
 	for k, n := range data {
+		g := group{Name: k, Sum: n}
 		if k == "" {
-			k = "Unassigned"
+			g.Unassigned = true
+			g.Name = "Unassigned"
 		}
-		result = append(result, group{Name: k, Sum: n})
+		result = append(result, g)
 		total += n
 	}
 	slices.SortFunc(result, func(a, b group) int {
@@ -701,7 +738,7 @@ func (v *view) populate(subs []billing.Subscription) error {
 			d := from.Month(i)
 			n := trend[string(d)[:7]]
 			v.Maximum = max(v.Maximum, n)
-			v.Trend = append(v.Trend, group{Name: string([]rune(monthName(v.Language, d.Time()))[:3]), Sum: n})
+			v.Trend = append(v.Trend, group{Name: monthShort(v.Language, d.Time()), Sum: n})
 		}
 		v.Maximum = max(1, v.Maximum)
 	}

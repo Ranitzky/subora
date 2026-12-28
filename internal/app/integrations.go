@@ -111,7 +111,7 @@ func send(ctx context.Context, c Config, channel, message string) error {
 }
 
 func (a *App) testChannel(r *http.Request, c Config) error {
-	return send(r.Context(), c, field(r, "channel"), choose(c.Language, "Subora · Test notification", "Subora · Testbenachrichtigung"))
+	return send(r.Context(), c, field(r, "channel"), translate(c.Language, "testNotification"))
 }
 
 func parseRates(raw []byte) (billing.Rates, string, error) {
